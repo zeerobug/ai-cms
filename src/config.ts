@@ -51,5 +51,9 @@ export const config = {
    * OpenAI key.
    */
   platformOpenAiImages: !!process.env.OPENAI_API_KEY,
+  /** SMTP server for notification emails, e.g. smtps://user:password@smtp.example.com:465 ('' = no email). */
+  smtpUrl: process.env.SMTP_URL ?? "",
+  /** Sender of notification emails, e.g. "AICMS <cms@example.com>". */
+  mailFrom: process.env.MAIL_FROM ?? "",
   secureCookies: process.env.NODE_ENV === "production",
 };

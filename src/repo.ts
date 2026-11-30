@@ -137,6 +137,40 @@ export interface SocialPostRow {
   finished_at: string | null;
 }
 
+export interface CalendarRow {
+  id: number;
+  tenant_id: number;
+  user_id: number | null;
+  name: string;
+  notify_email: string;
+  cover_image: number;
+  notified_at: string | null;
+  mail_attempts: number;
+  mail_retry_at: string | null;
+  mail_error: string | null;
+  created_at: string;
+}
+
+export interface CalendarEntryRow {
+  id: number;
+  tenant_id: number;
+  calendar_id: number;
+  subject: string;
+  instructions: string;
+  /** UTC, 'YYYY-MM-DD HH:MM:SS' (like every timestamp here). */
+  publish_at: string;
+  status: "scheduled" | "writing" | "written" | "failed";
+  job_id: number | null;
+  article_id: number | null;
+  error: string | null;
+  published_at: string | null;
+  notified_at: string | null;
+  mail_attempts: number;
+  mail_retry_at: string | null;
+  mail_error: string | null;
+  created_at: string;
+}
+
 /** Cover image of an article. */
 export interface ArticleImage {
   url: string;
@@ -698,6 +732,182 @@ export class Repo {
       payload.result === undefined ? null : JSON.stringify(payload.result),
       payload.error ?? null,
       payload.usage === undefined ? null : JSON.stringify(payload.usage),
+      id,
+    );
+  }
+
+  // ---- publication calendars -------------------------------------------------
+
+  createCalendar(tenantId: number, c: { userId: number; name: string; notifyEmail: string; coverImage: boolean }) {
+    const r = run(
+      this.db,
+      "INSERT INTO calendars (tenant_id, user_id, name, notify_email, cover_image) VALUES (?, ?, ?, ?, ?)",
+      tenantId,
+      c.userId,
+      c.name,
+      c.notifyEmail,
+      c.coverImage ? 1 : 0,
+    );
+    return Number(r.lastInsertRowid);
+  }
+  /** `userId` takes over the calendar: its articles are written with that person's permissions. */
+  updateCalendar(tenantId: number, id: number, c: { userId: number; name: string; notifyEmail: string; coverImage: boolean }) {
+    run(
+      this.db,
+      "UPDATE calendars SET user_id = ?, name = ?, notify_email = ?, cover_image = ? WHERE tenant_id = ? AND id = ?",
+      c.userId,
+      c.name,
+      c.notifyEmail,
+      c.coverImage ? 1 : 0,
+      tenantId,
+      id,
+    );
+  }
+  calendar(tenantId: number, id: number) {
+    return one<CalendarRow>(this.db, "SELECT * FROM calendars WHERE tenant_id = ? AND id = ?", tenantId, id);
+  }
+  calendars(tenantId: number) {
+    return all<CalendarRow>(this.db, "SELECT * FROM calendars WHERE tenant_id = ? ORDER BY id DESC", tenantId);
+  }
+  deleteCalendar(tenantId: number, id: number) {
+    run(this.db, "DELETE FROM calendars WHERE tenant_id = ? AND id = ?", tenantId, id);
+  }
+  calendarEntries(tenantId: number, calendarId: number) {
+    return all<CalendarEntryRow>(
+      this.db,
+      "SELECT * FROM calendar_entries WHERE tenant_id = ? AND calendar_id = ? ORDER BY publish_at, id",
+      tenantId,
+      calendarId,
+    );
+  }
+  calendarEntry(tenantId: number, id: number) {
+    return one<CalendarEntryRow>(this.db, "SELECT * FROM calendar_entries WHERE tenant_id = ? AND id = ?", tenantId, id);
+  }
+  /** Adding to a finished series reopens it, so it is announced again when it next finishes. */
+  createCalendarEntry(tenantId: number, calendarId: number, e: { subject: string; instructions: string; publishAt: string }) {
+    const r = run(
+      this.db,
+      `INSERT INTO calendar_entries (tenant_id, calendar_id, subject, instructions, publish_at)
+       SELECT tenant_id, id, ?, ?, ? FROM calendars WHERE tenant_id = ? AND id = ?`,
+      e.subject,
+      e.instructions,
+      e.publishAt,
+      tenantId,
+      calendarId,
+    );
+    run(
+      this.db,
+      "UPDATE calendars SET notified_at = NULL, mail_attempts = 0, mail_retry_at = NULL, mail_error = NULL WHERE tenant_id = ? AND id = ?",
+      tenantId,
+      calendarId,
+    );
+    return Number(r.lastInsertRowid);
+  }
+  /** Changes a scheduled or failed entry and (re)schedules it. */
+  rescheduleCalendarEntry(tenantId: number, id: number, e: { subject: string; instructions: string; publishAt: string }) {
+    run(
+      this.db,
+      `UPDATE calendar_entries SET subject = ?, instructions = ?, publish_at = ?, status = 'scheduled', job_id = NULL, error = NULL
+       WHERE tenant_id = ? AND id = ? AND status IN ('scheduled','failed')`,
+      e.subject,
+      e.instructions,
+      e.publishAt,
+      tenantId,
+      id,
+    );
+  }
+  deleteCalendarEntry(tenantId: number, id: number) {
+    run(this.db, "DELETE FROM calendar_entries WHERE tenant_id = ? AND id = ?", tenantId, id);
+  }
+  calendarProgress(tenantId: number, calendarId: number) {
+    return one<{ total: number; published: number }>(
+      this.db,
+      "SELECT COUNT(*) AS total, COUNT(published_at) AS published FROM calendar_entries WHERE tenant_id = ? AND calendar_id = ?",
+      tenantId,
+      calendarId,
+    )!;
+  }
+
+  // The scheduler works across tenants; every row it gets carries its tenant_id for the writes.
+
+  dueCalendarEntries() {
+    return all<CalendarEntryRow>(
+      this.db,
+      "SELECT * FROM calendar_entries WHERE status = 'scheduled' AND publish_at <= datetime('now') ORDER BY publish_at, id",
+    );
+  }
+  calendarEntriesWriting() {
+    return all<CalendarEntryRow>(this.db, "SELECT * FROM calendar_entries WHERE status = 'writing'");
+  }
+  calendarBusy(tenantId: number) {
+    return !!one(this.db, "SELECT 1 FROM calendar_entries WHERE tenant_id = ? AND status = 'writing'", tenantId);
+  }
+  /** Moves a due entry to "writing"; false when it was already taken. */
+  claimCalendarEntry(tenantId: number, id: number) {
+    return (
+      Number(run(this.db, "UPDATE calendar_entries SET status = 'writing' WHERE tenant_id = ? AND id = ? AND status = 'scheduled'", tenantId, id).changes) === 1
+    );
+  }
+  setCalendarEntryJob(tenantId: number, id: number, jobId: number) {
+    run(this.db, "UPDATE calendar_entries SET job_id = ? WHERE tenant_id = ? AND id = ?", jobId, tenantId, id);
+  }
+  finishCalendarEntry(tenantId: number, id: number, r: { articleId: number } | { error: string }) {
+    run(
+      this.db,
+      "UPDATE calendar_entries SET status = ?, article_id = ?, error = ? WHERE tenant_id = ? AND id = ?",
+      "articleId" in r ? "written" : "failed",
+      "articleId" in r ? r.articleId : null,
+      "error" in r ? r.error : null,
+      tenantId,
+      id,
+    );
+  }
+  newlyPublishedCalendarEntries() {
+    return all<CalendarEntryRow>(
+      this.db,
+      `SELECT e.* FROM calendar_entries e JOIN articles a ON a.id = e.article_id AND a.tenant_id = e.tenant_id
+       WHERE e.published_at IS NULL AND a.status = 'published'`,
+    );
+  }
+  markCalendarEntryPublished(tenantId: number, id: number) {
+    run(this.db, "UPDATE calendar_entries SET published_at = datetime('now') WHERE tenant_id = ? AND id = ?", tenantId, id);
+  }
+  calendarEntriesToNotify(maxAttempts: number) {
+    return all<CalendarEntryRow>(
+      this.db,
+      `SELECT * FROM calendar_entries WHERE published_at IS NOT NULL AND notified_at IS NULL AND mail_attempts < ?
+         AND (mail_retry_at IS NULL OR mail_retry_at <= datetime('now')) ORDER BY published_at, id`,
+      maxAttempts,
+    );
+  }
+  /** Calendars whose articles are all published and announced (or given up on), not yet reported finished. */
+  calendarsToNotify(maxAttempts: number) {
+    return all<CalendarRow>(
+      this.db,
+      `SELECT c.* FROM calendars c WHERE c.notified_at IS NULL AND c.mail_attempts < ?
+         AND (c.mail_retry_at IS NULL OR c.mail_retry_at <= datetime('now'))
+         AND EXISTS (SELECT 1 FROM calendar_entries e WHERE e.calendar_id = c.id)
+         AND NOT EXISTS (SELECT 1 FROM calendar_entries e WHERE e.calendar_id = c.id
+           AND (e.published_at IS NULL OR (e.notified_at IS NULL AND e.mail_attempts < ?)))`,
+      maxAttempts,
+      maxAttempts,
+    );
+  }
+  recordCalendarEntryMail(tenantId: number, id: number, error: string | null) {
+    this.recordMail("calendar_entries", tenantId, id, error);
+  }
+  recordCalendarMail(tenantId: number, id: number, error: string | null) {
+    this.recordMail("calendars", tenantId, id, error);
+  }
+  private recordMail(table: "calendars" | "calendar_entries", tenantId: number, id: number, error: string | null) {
+    run(
+      this.db,
+      `UPDATE ${table} SET notified_at = CASE WHEN ? IS NULL THEN datetime('now') END, mail_error = ?,
+         mail_retry_at = datetime('now', '+' || (1 << min(mail_attempts, 8)) || ' minutes'), mail_attempts = mail_attempts + 1
+       WHERE tenant_id = ? AND id = ?`,
+      error,
+      error,
+      tenantId,
       id,
     );
   }

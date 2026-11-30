@@ -86,6 +86,13 @@ The **Social** tab shares published articles on LinkedIn, X and Facebook. Owners
 - Posts link to the article under the **Site URL** you set, else the static site, the custom domain or the `BASE_DOMAIN` subdomain. Without a public address nothing is posted.
 - The default text is the title, plus hashtags from the article's tags on X, and the summary on LinkedIn and Facebook. The link is attached as a link card.
 
+### Publication calendar
+On the **Calendar** tab, editors and owners plan a series: each article gets a subject, a date and time, and optional instructions. At that time the AI starts writing it and, if the site's AI policy lets the series' creator publish directly, publishes it. Otherwise it waits in review. The address set on the series gets an email when each article is published and another when all of them are.
+
+- Email needs `SMTP_URL` (e.g. `smtps://user%40example.com:password@smtp.example.com:465`); `MAIL_FROM` sets the sender (default: the SMTP user). Without `SMTP_URL`, articles are still published, and the emails are sent once SMTP is configured. A failed email is retried with growing delays, up to 10 attempts.
+- The server checks every 30 seconds, so it must be running. Entries missed while it was down are written one after another when it starts.
+- A failed article (AI off, monthly limit, provider error) stays in the calendar until you retry or remove it. The series isn't finished until then.
+
 ### Roles
 `author` can write drafts and send them for review. `editor` can also publish, edit any article and manage design. `owner` can also change settings, members and API tokens.
 

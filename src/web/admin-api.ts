@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
 import { safeUrl } from "../util/html.js";
+import type { CalendarService } from "../calendar/service.js";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ZodError } from "zod";
-import { PolicyError, type AiService } from "../ai/service.js";
+import { ArticleJobInput, PolicyError, type AiService } from "../ai/service.js";
 import { csrfToken as csrfFor, hashPassword, SESSION_COOKIE, setSessionCookie, verifyPassword } from "../auth.js";
 import { blocksToMarkdown, markdownToBlocks, slugify } from "../content/blocks.js";
 import { isImageUrl, MAX_IMAGE_BYTES, mediaUrl, sniffImage } from "../content/media.js";
@@ -10,7 +11,7 @@ import { seoGaps } from "../content/seo.js";
 import { PublishError, type PublishService } from "../publish/service.js";
 import { CRED_FIELDS, NETWORK_LABELS } from "../social/networks.js";
 import { SocialError, SocialService } from "../social/service.js";
-import { safeJson, type ArticleImage, type ArticleRow, type DeployRow, type JobRow, type MediaRow, type Repo, type Tenant } from "../repo.js";
+import { safeJson, type ArticleImage, type ArticleRow, type CalendarEntryRow, type DeployRow, type JobRow, type MediaRow, type Repo, type Tenant } from "../repo.js";
 import { AI_PROVIDERS, atLeast, can, ROLES, SOCIAL_NETWORKS, TenantSettingsSchema, type Role, type SocialNetwork } from "../tenancy.js";
 import { MAX_PALETTE_INPUT, paletteToColors, parsePalette } from "../themes/palette.js";
 import { normalizeTheme } from "../themes/spec.js";
@@ -21,6 +22,10 @@ import {
   type ArticleDetail,
   type ArticleInput,
   type ArticleSummary,
+  type CalendarData,
+  type CalendarEntryInput,
+  type CalendarEntryItem,
+  type CalendarInput,
   type Dashboard,
   type DeploySummary,
   type JobDetail,
@@ -73,7 +78,7 @@ export const PROVIDER_LABELS: Record<(typeof AI_PROVIDERS)[number], string> = {
  * Mutations must be `application/json` (blocks cross-site form posts) and carry `X-CSRF-Token`
  * once logged in (enforced by sessionMiddleware).
  */
-export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishService, social: SocialService) {
+export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishService, social: SocialService, calendar: CalendarService) {
   const r = express.Router();
   const articleSummary = makeArticleSummary(repo);
 
@@ -576,6 +581,138 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
   t.post("/publish/deploy", need("article.publish"), (_req, res) => {
     const id = publish.requestDeploy(tenantOf(res), res.locals.user!.id);
     res.status(202).json({ deployId: id, message: "Deploy started." });
+  });
+
+  // ---- publication calendar ------------------------------------------------------
+
+  const calendarData = (res: Response): CalendarData => {
+    const tn = tenantOf(res);
+    const entry = (e: CalendarEntryRow): CalendarEntryItem => {
+      const a = e.article_id ? repo.article(tn.id, e.article_id) : undefined;
+      return {
+        id: e.id,
+        subject: e.subject,
+        instructions: e.instructions,
+        publishAt: e.publish_at,
+        state:
+          e.status !== "written" ? e.status : a?.status === "published" || (!a && e.published_at) ? "published" : a ? "review" : "removed",
+        articleId: a?.id ?? null,
+        articleTitle: a?.title ?? null,
+        error: e.error,
+        emailedAt: e.notified_at,
+        emailError: e.notified_at ? null : e.mail_error,
+      };
+    };
+    const s = tn.settings.ai;
+    return {
+      calendars: repo.calendars(tn.id).map((c) => ({
+        id: c.id,
+        name: c.name,
+        notifyEmail: c.notify_email,
+        coverImage: !!c.cover_image,
+        finishedAt: c.notified_at,
+        emailError: c.notified_at ? null : c.mail_error,
+        entries: repo.calendarEntries(tn.id, c.id).map(entry),
+      })),
+      mailConfigured: calendar.mailConfigured,
+      warning: !s.enabled
+        ? "AI is disabled for this site, so scheduled articles will fail. Turn it on in Settings."
+        : !s.articles.autoPublish || !atLeast(roleOf(res), s.articles.minRoleToAutoPublish)
+          ? "This site's AI policy doesn't let you publish AI articles directly: scheduled articles will be written on their date, then wait in review until someone publishes them."
+          : null,
+      defaultEmail: res.locals.user!.email,
+    };
+  };
+  const readCalendar = (res: Response, body: unknown) => {
+    const b = (body ?? {}) as Partial<CalendarInput>;
+    const name = str(b.name).trim().slice(0, 100);
+    const notifyEmail = str(b.notifyEmail).trim();
+    if (!name) throw new HttpError(400, "Please name the series.");
+    // One plain address: no lists, display names or line breaks.
+    if (notifyEmail.length > 200 || !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(notifyEmail))
+      throw new HttpError(400, "Please enter one valid email address.");
+    return { userId: res.locals.user!.id, name, notifyEmail, coverImage: b.coverImage === true };
+  };
+  /** @param keep the entry's current date, which may be left as it is even though it has passed. */
+  const readEntry = (body: unknown, keep?: string) => {
+    const b = (body ?? {}) as Partial<CalendarEntryInput>;
+    const topic = ArticleJobInput.shape.topic.safeParse(str(b.subject));
+    if (!topic.success) throw new HttpError(400, "The subject must be between 3 and 500 characters.");
+    const instructions = str(b.instructions).trim();
+    if (instructions.length > 4000) throw new HttpError(400, "The instructions are too long (4000 characters at most).");
+    const raw = str(b.publishAt);
+    const date = /(Z|[+-]\d\d:?\d\d)$/.test(raw) ? new Date(raw) : new Date(NaN);
+    if (Number.isNaN(date.getTime()) || date.getUTCFullYear() > 9999) throw new HttpError(400, "Please choose a publication date and time.");
+    const publishAt = date.toISOString().slice(0, 19).replace("T", " ");
+    // A mistyped past date would publish at once. (The form works in whole minutes.)
+    if (publishAt.slice(0, 16) !== keep?.slice(0, 16) && date.getTime() < Date.now() - 5 * 60_000)
+      throw new HttpError(400, "That date is in the past.");
+    return { subject: topic.data, instructions, publishAt };
+  };
+  const findCalendar = (res: Response, id: unknown) => {
+    const c = repo.calendar(tenantOf(res).id, num(id));
+    if (!c) throw new HttpError(404, "Series not found.");
+    return c;
+  };
+  const findEntry = (res: Response, id: unknown) => {
+    const e = repo.calendarEntry(tenantOf(res).id, num(id));
+    if (!e) throw new HttpError(404, "Calendar entry not found.");
+    return e;
+  };
+
+  t.get("/calendar", need("article.publish"), (_req, res) => void res.json(calendarData(res)));
+
+  t.post("/calendar", need("article.publish"), (req, res) => {
+    const id = repo.createCalendar(tenantOf(res).id, readCalendar(res, req.body));
+    res.status(201).json({ id });
+  });
+
+  t.put("/calendar/:id", need("article.publish"), (req, res) => {
+    const c = findCalendar(res, req.params.id);
+    repo.updateCalendar(tenantOf(res).id, c.id, readCalendar(res, req.body));
+    res.json({ id: c.id });
+  });
+
+  t.delete("/calendar/:id", need("article.publish"), (req, res) => {
+    const tn = tenantOf(res);
+    const c = findCalendar(res, req.params.id);
+    if (repo.calendarEntries(tn.id, c.id).some((e) => e.status === "writing"))
+      throw new HttpError(409, "An article of this series is being written. Try again in a minute.");
+    repo.deleteCalendar(tn.id, c.id);
+    res.json({ ok: true });
+  });
+
+  t.post("/calendar/:id/entries", need("article.publish"), (req, res) => {
+    const c = findCalendar(res, req.params.id);
+    const id = repo.createCalendarEntry(tenantOf(res).id, c.id, readEntry(req.body));
+    calendar.poke();
+    res.status(201).json({ id });
+  });
+
+  t.put("/calendar/entries/:id", need("article.publish"), (req, res) => {
+    const e = findEntry(res, req.params.id);
+    if (e.status !== "scheduled" && e.status !== "failed") throw new HttpError(409, "This article has already been written.");
+    repo.rescheduleCalendarEntry(tenantOf(res).id, e.id, readEntry(req.body, e.status === "scheduled" ? e.publish_at : undefined));
+    calendar.poke();
+    res.json({ id: e.id });
+  });
+
+  /** Writes a scheduled or failed entry now. */
+  t.post("/calendar/entries/:id/now", need("article.publish"), (req, res) => {
+    const e = findEntry(res, req.params.id);
+    if (e.status !== "scheduled" && e.status !== "failed") throw new HttpError(409, "This article has already been written.");
+    const publishAt = new Date().toISOString().slice(0, 19).replace("T", " ");
+    repo.rescheduleCalendarEntry(tenantOf(res).id, e.id, { subject: e.subject, instructions: e.instructions, publishAt });
+    calendar.poke();
+    res.status(202).json({ id: e.id });
+  });
+
+  t.delete("/calendar/entries/:id", need("article.publish"), (req, res) => {
+    const e = findEntry(res, req.params.id);
+    if (e.status === "writing") throw new HttpError(409, "This article is being written. Try again in a minute.");
+    repo.deleteCalendarEntry(tenantOf(res).id, e.id);
+    calendar.poke();
+    res.json({ ok: true });
   });
 
   // ---- social sharing (LinkedIn, X, Facebook) ----------------------------------

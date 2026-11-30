@@ -1,5 +1,30 @@
-node_modules
-dist
-data
+# Dependencies
+node_modules/
+
+# Build output (admin build, tsc output, `pnpm export` sites)
+/dist/
+*.tsbuildinfo
+
+# Secrets: .env holds API keys and APP_SECRET
 .env
+.env.*
+!.env.example
+
+# Local database (also covers a DB_PATH outside data/)
+/data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
+
+# Logs and test coverage
+*.log
+coverage/
+
+# Local tool state
+.deepeval/
+.claude/settings.local.json
+
+# OS files
 .DS_Store
+Thumbs.db

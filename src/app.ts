@@ -2,6 +2,9 @@ import express, { type RequestHandler } from "express";
 import { AiService, createProvider, type ProviderFactory } from "./ai/service.js";
 import type { AIProvider } from "./ai/provider.js";
 import { sessionMiddleware } from "./auth.js";
+import { CalendarService } from "./calendar/service.js";
+import { config } from "./config.js";
+import { smtpMailer, type Mailer } from "./mail/mailer.js";
 import { openDb, type DB } from "./db.js";
 import { PublishService, type NetlifyFactory } from "./publish/service.js";
 import { httpPoster, type SocialPoster } from "./social/networks.js";
@@ -20,9 +23,11 @@ import { hostTenant, pathTenant, siteRouter } from "./web/site.js";
  * @param opts.publishDebounceMs delay before an automatic static deploy after a change (default 10 s).
  * @param opts.socialPoster publishes posts to LinkedIn / X / Facebook (fakes in tests).
  * @param opts.socialDebounceMs delay before automatic social posts after a change (default 15 s).
+ * @param opts.mailer sends calendar emails (fakes in tests; null = no email). Defaults to SMTP_URL.
+ * The calendar scheduler only runs once `calendar.start()` is called (server.ts does).
  */
 export function createApp(
-  opts: { db?: DB; provider?: AIProvider; providerFactory?: ProviderFactory; adminUi?: RequestHandler; netlify?: NetlifyFactory; publishDebounceMs?: number; socialPoster?: SocialPoster; socialDebounceMs?: number } = {},
+  opts: { db?: DB; provider?: AIProvider; providerFactory?: ProviderFactory; adminUi?: RequestHandler; netlify?: NetlifyFactory; publishDebounceMs?: number; socialPoster?: SocialPoster; socialDebounceMs?: number; mailer?: Mailer | null } = {},
 ) {
   const db = opts.db ?? openDb();
   const repo = new Repo(db);
@@ -39,6 +44,12 @@ export function createApp(
     },
   });
   repo.onSiteChange((tenantId) => social.schedule(tenantId));
+  const calendar = new CalendarService(repo, ai, {
+    mailer: opts.mailer !== undefined ? opts.mailer : config.smtpUrl ? smtpMailer(config.smtpUrl, config.mailFrom) : null,
+    articleUrl: (t, a) => social.articleUrl(t, a),
+  });
+  // An article published by hand (after review) is announced right away.
+  repo.onSiteChange(() => calendar.poke());
 
   const app = express();
   app.disable("x-powered-by");
@@ -48,7 +59,7 @@ export function createApp(
 
   app.use("/api/v1", apiRouter(repo, ai));
   app.use("/admin", sessionMiddleware(repo));
-  app.use("/admin/api", adminApiRouter(repo, ai, publish, social));
+  app.use("/admin/api", adminApiRouter(repo, ai, publish, social, calendar));
   app.use("/admin", adminPreviewRouter(repo));
   if (opts.adminUi) app.use(opts.adminUi);
 
@@ -64,5 +75,5 @@ export function createApp(
   // The platform host itself (admin, /s/ paths): keep crawlers out of the admin.
   app.get("/robots.txt", (_req, res) => void res.type("text/plain").send("User-agent: *\nDisallow: /admin\n"));
 
-  return { app, repo, ai, publish, social, db };
+  return { app, repo, ai, publish, social, calendar, db };
 }

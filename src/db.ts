@@ -148,6 +148,44 @@ CREATE TABLE IF NOT EXISTS social_posts (
   finished_at TEXT
 );
 
+-- Publication calendars: a series of subjects the AI writes about on set dates.
+CREATE TABLE IF NOT EXISTS calendars (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  notify_email TEXT NOT NULL,
+  cover_image INTEGER NOT NULL DEFAULT 0,
+  -- "Series finished" email: when it was sent, and delivery attempts so far.
+  notified_at TEXT,
+  mail_attempts INTEGER NOT NULL DEFAULT 0,
+  mail_retry_at TEXT,
+  mail_error TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS calendar_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  calendar_id INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+  subject TEXT NOT NULL,
+  instructions TEXT NOT NULL DEFAULT '',
+  publish_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','writing','written','failed')),
+  job_id INTEGER REFERENCES ai_jobs(id) ON DELETE SET NULL,
+  article_id INTEGER REFERENCES articles(id) ON DELETE SET NULL,
+  error TEXT,
+  -- First time the article was seen live; then its "published" email.
+  published_at TEXT,
+  notified_at TEXT,
+  mail_attempts INTEGER NOT NULL DEFAULT 0,
+  mail_retry_at TEXT,
+  mail_error TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_calendar_entries ON calendar_entries(tenant_id, calendar_id, publish_at);
+CREATE INDEX IF NOT EXISTS idx_calendar_due ON calendar_entries(status, publish_at);
 CREATE INDEX IF NOT EXISTS idx_social_tenant ON social_posts(tenant_id, id);
 CREATE INDEX IF NOT EXISTS idx_social_article ON social_posts(tenant_id, article_id, network);
 CREATE INDEX IF NOT EXISTS idx_deploys_tenant ON site_deploys(tenant_id, id);

@@ -366,3 +366,57 @@ export interface SocialShareInput {
   /** Replaces the default wording (title + summary). */
   text?: string;
 }
+
+/**
+ * scheduled → writing → published, or: review (written, waiting for a person to publish it),
+ * failed, removed (its article was deleted before being published).
+ */
+export type CalendarEntryState = "scheduled" | "writing" | "review" | "published" | "failed" | "removed";
+
+export interface CalendarEntryItem {
+  id: number;
+  subject: string;
+  instructions: string;
+  /** UTC, 'YYYY-MM-DD HH:MM:SS'. */
+  publishAt: string;
+  state: CalendarEntryState;
+  articleId: number | null;
+  articleTitle: string | null;
+  error: string | null;
+  /** The "published" email: when it was sent, or why it hasn't been. */
+  emailedAt: string | null;
+  emailError: string | null;
+}
+
+export interface CalendarItem {
+  id: number;
+  name: string;
+  notifyEmail: string;
+  coverImage: boolean;
+  /** When the "series finished" email was sent. */
+  finishedAt: string | null;
+  emailError: string | null;
+  entries: CalendarEntryItem[];
+}
+
+export interface CalendarData {
+  calendars: CalendarItem[];
+  /** Whether the server has SMTP configured. */
+  mailConfigured: boolean;
+  /** Why scheduled articles would not be written or published directly (null = all good). */
+  warning: string | null;
+  defaultEmail: string;
+}
+
+export interface CalendarInput {
+  name: string;
+  notifyEmail: string;
+  coverImage: boolean;
+}
+
+export interface CalendarEntryInput {
+  subject: string;
+  instructions: string;
+  /** ISO 8601 with a time zone. */
+  publishAt: string;
+}

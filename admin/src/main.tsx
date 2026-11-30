@@ -36,6 +36,7 @@ const router = createBrowserRouter(
             { path: "jobs/:id", lazy: () => import("./routes/job") },
             { path: "design", lazy: () => import("./routes/design") },
             { path: "design/:id", lazy: () => import("./routes/theme-edit") },
+            { path: "calendar", lazy: () => import("./routes/calendar") },
             { path: "publish", lazy: () => import("./routes/publish") },
             { path: "social", lazy: () => import("./routes/social") },
             { path: "settings", lazy: () => import("./routes/settings") },
@@ -114,6 +115,7 @@ function TenantNav({ slug }: { slug: string }) {
       <strong>{tenant.name}</strong>
       <NavLink to={`/${slug}`} end className={cls}>Dashboard</NavLink>
       <NavLink to={`/${slug}/articles`} className={cls}>Articles</NavLink>
+      {tenant.can["article.publish"] && <NavLink to={`/${slug}/calendar`} className={cls}>Calendar</NavLink>}
       <NavLink to={`/${slug}/design`} className={cls}>Design</NavLink>
       {tenant.can["article.publish"] && <NavLink to={`/${slug}/publish`} className={cls}>Publish</NavLink>}
       {tenant.can["article.publish"] && <NavLink to={`/${slug}/social`} className={cls}>Social</NavLink>}
