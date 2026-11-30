@@ -291,6 +291,12 @@ export class Repo {
   userById(id: number) {
     return one<UserRow>(this.db, "SELECT * FROM users WHERE id = ?", id);
   }
+  /** Stores a new password and signs the user out everywhere except the session `keepSid`. */
+  changePassword(userId: number, passwordHash: string, keepSid: string) {
+    run(this.db, "UPDATE users SET password_hash = ? WHERE id = ?", passwordHash, userId);
+    run(this.db, "DELETE FROM sessions WHERE user_id = ? AND id <> ?", userId, keepSid);
+  }
+
   createUser(email: string, name: string, passwordHash: string, superadmin = false) {
     const r = run(
       this.db,

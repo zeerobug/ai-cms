@@ -33,6 +33,12 @@ export interface SessionInfo {
   csrf: string | null;
 }
 
+/** `PUT /password`: the logged-in user changes their own password. */
+export interface PasswordInput {
+  currentPassword: string;
+  newPassword: string;
+}
+
 export interface SiteSummary {
   slug: string;
   name: string;

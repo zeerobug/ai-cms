@@ -1,25 +1,38 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLoaderData, useNavigate, useRevalidator, type LoaderFunctionArgs } from "react-router";
-import type { AiSettings, ArticleLength, Effort, Role, SeoSettings, SettingsData, SettingsInput } from "../../../src/web/admin-types";
-import { api, load, tapi } from "../api";
+import type { AiSettings, ArticleLength, Effort, PasswordInput, Role, SeoSettings, SettingsData, SettingsInput } from "../../../src/web/admin-types";
+import { api, ApiFailure, load, tapi, useSession } from "../api";
 import { checked, field, RoleSelect, useAction, useFlash, useTenant } from "../ui";
 
-export const loader = ({ params, request }: LoaderFunctionArgs) => load<SettingsData>(`${tapi(params.tenant!)}/settings`, request);
+/** `null` for roles without `settings.manage`: they only get the password form. */
+export async function loader({ params, request }: LoaderFunctionArgs) {
+  try {
+    return await load<SettingsData>(`${tapi(params.tenant!)}/settings`, request);
+  } catch (e) {
+    if (e instanceof ApiFailure && e.status === 403) return null;
+    throw e;
+  }
+}
 
 const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 const LENGTHS: ArticleLength[] = ["short", "medium", "long"];
 
 export function Component() {
-  const s = useLoaderData() as SettingsData;
+  const s = useLoaderData() as SettingsData | null;
   const { slug } = useTenant();
   // The forms use uncontrolled inputs (defaultValue); key by site so switching
   // sites remounts them instead of keeping the previous site's values.
   return (
     <div key={slug}>
       <h1>Settings</h1>
-      <SettingsForm s={s} />
-      <Members s={s} />
-      <Tokens s={s} />
+      {s && (
+        <>
+          <SettingsForm s={s} />
+          <Members s={s} />
+          <Tokens s={s} />
+        </>
+      )}
+      <Password />
     </div>
   );
 }
@@ -184,6 +197,38 @@ function SettingsForm({ s }: { s: SettingsData }) {
         <p className="muted">Automatic runs only fill empty fields; they never overwrite what an editor wrote or change a published URL.</p>
       </div>
       <p><button disabled={busy}>Save settings</button></p>
+    </form>
+  );
+}
+
+function Password() {
+  const { user } = useSession();
+  const { notify, fail } = useFlash();
+  const [busy, run] = useAction();
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const body: PasswordInput = { currentPassword: field(fd, "currentPassword"), newPassword: field(fd, "newPassword") };
+    if (body.newPassword !== field(fd, "confirmPassword")) return fail(new Error("The new passwords don't match."));
+    run(async () => {
+      const { message } = await api<{ message: string }>("/password", { method: "PUT", body });
+      form.reset();
+      notify(message);
+    });
+  };
+  return (
+    <form onSubmit={submit} className="panel">
+      <h2 style={{ marginTop: 0 }}>Your password</h2>
+      <p className="muted">Applies to your account ({user?.email}) on all your sites.</p>
+      {/* Tells password managers which account is being updated. */}
+      <input type="email" autoComplete="username" value={user?.email ?? ""} readOnly hidden />
+      <div className="row">
+        <div><label>Current password</label><input type="password" name="currentPassword" autoComplete="current-password" required /></div>
+        <div><label>New password (min 8 chars)</label><input type="password" name="newPassword" autoComplete="new-password" minLength={8} required /></div>
+        <div><label>Confirm new password</label><input type="password" name="confirmPassword" autoComplete="new-password" minLength={8} required /></div>
+      </div>
+      <p><button disabled={busy}>Change password</button></p>
     </form>
   );
 }

@@ -216,6 +216,29 @@ test("admin API requires a session, CSRF token and JSON", async () => {
   assert.equal(session.csrf, s.csrf);
 });
 
+test("users change their own password, which ends their other sessions", async () => {
+  const id = repo.createUser("pw@x.com", "Pw", hashPassword("pw-old-123"));
+  repo.setMembership(id, open.id, "author"); // no settings.manage needed
+  const s = await login("pw@x.com", "pw-old-123");
+  const other = await login("pw@x.com", "pw-old-123");
+  const bystander = await login("owner@x.com", "pw-owner-1");
+  const change = (currentPassword: string, newPassword: string, as = s) => call("PUT", "/password", as, { currentPassword, newPassword });
+
+  assert.equal((await change("pw-old-123", "pw-new-456", { cookie: "", csrf: "" })).status, 401);
+  assert.equal((await change("pw-old-123", "pw-new-456", { cookie: s.cookie, csrf: "nope" })).status, 403);
+  assert.equal((await change("wrong", "pw-new-456")).status, 400);
+  assert.equal((await change("pw-old-123", "short")).status, 400);
+  assert.equal((await change("pw-old-123", "pw-old-123")).status, 400);
+  assert.equal((await call("GET", "/sites", other)).status, 200, "rejected changes keep sessions");
+
+  assert.equal((await change("pw-old-123", "pw-new-456")).status, 200);
+  assert.equal((await call("GET", "/sites", s)).status, 200, "the session that made the change stays");
+  assert.equal((await call("GET", "/sites", other)).status, 401);
+  assert.equal((await call("GET", "/sites", bystander)).status, 200, "other users stay logged in");
+  assert.equal((await post("/login", { cookie: "", csrf: "" }, { email: "pw@x.com", password: "pw-old-123" })).status, 401);
+  await login("pw@x.com", "pw-new-456");
+});
+
 test("REST API: token auth, AI article with wait, role limits", async () => {
   const editorTok = repo.createApiToken(open.id, "ci", "editor");
   const authorTok = repo.createApiToken(open.id, "bot", "author");

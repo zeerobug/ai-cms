@@ -31,6 +31,7 @@ import {
   type JobDetail,
   type JobSummary,
   type MediaItem,
+  type PasswordInput,
   type Permission,
   type PublishData,
   type PublishInput,
@@ -138,6 +139,19 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
 
   // Everything below requires a logged-in user.
   r.use((_req, res, next) => (res.locals.user ? next() : next(new HttpError(401, "Not logged in."))));
+
+  r.put("/password", (req, res) => {
+    const user = res.locals.user!;
+    const body = (req.body ?? {}) as Partial<PasswordInput>;
+    const current = str(body.currentPassword);
+    const next = str(body.newPassword);
+    // 400, not 401: the admin treats a 401 as "logged out".
+    if (!verifyPassword(current, user.password_hash)) throw new HttpError(400, "Your current password is wrong.");
+    if (next.length < 8) throw new HttpError(400, "Password must be at least 8 characters.");
+    if (next === current) throw new HttpError(400, "The new password must be different from the current one.");
+    repo.changePassword(user.id, hashPassword(next), res.locals.sid!);
+    res.json({ message: "Password changed. Your other sessions have been logged out." });
+  });
 
   r.get("/sites", (_req, res) => {
     const sites: SiteSummary[] = repo.tenantsForUser(res.locals.user!.id).map((s) => ({ slug: s.slug, name: s.name, role: s.role }));
