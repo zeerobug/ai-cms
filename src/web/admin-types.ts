@@ -34,6 +34,13 @@ export interface SessionInfo {
 }
 
 /** `PUT /password`: the logged-in user changes their own password. */
+export interface MemberAdded {
+  message: string;
+  email: string;
+  /** Set only when a new account was created; it can't be retrieved later. */
+  tempPassword?: string;
+}
+
 export interface PasswordInput {
   currentPassword: string;
   newPassword: string;

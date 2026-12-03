@@ -239,6 +239,18 @@ test("users change their own password, which ends their other sessions", async (
   await login("pw@x.com", "pw-new-456");
 });
 
+test("adding a member returns a temporary password only for a new account", async () => {
+  const owner = await login("owner@x.com", "pw-owner-1");
+  const add = async () => (await post(`/t/${open.slug}/members`, owner, { email: "new@x.com", role: "author" })).json();
+
+  const created = await add();
+  assert.equal(created.email, "new@x.com");
+  assert.ok(created.tempPassword);
+  assert.ok(!created.message.includes(created.tempPassword));
+  await login("new@x.com", created.tempPassword);
+  assert.equal((await add()).tempPassword, undefined);
+});
+
 test("REST API: token auth, AI article with wait, role limits", async () => {
   const editorTok = repo.createApiToken(open.id, "ci", "editor");
   const authorTok = repo.createApiToken(open.id, "bot", "author");

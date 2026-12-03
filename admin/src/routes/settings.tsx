@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLoaderData, useNavigate, useRevalidator, type LoaderFunctionArgs } from "react-router";
-import type { AiSettings, ArticleLength, Effort, PasswordInput, Role, SeoSettings, SettingsData, SettingsInput } from "../../../src/web/admin-types";
+import type { AiSettings, ArticleLength, Effort, MemberAdded, PasswordInput, Role, SeoSettings, SettingsData, SettingsInput } from "../../../src/web/admin-types";
 import { api, ApiFailure, load, tapi, useSession } from "../api";
 import { checked, field, RoleSelect, useAction, useFlash, useTenant } from "../ui";
 
@@ -238,16 +238,19 @@ function Members({ s }: { s: SettingsData }) {
   const { revalidate } = useRevalidator();
   const { notify } = useFlash();
   const [busy, run] = useAction();
+  // Kept on the page (not in a toast): the temporary password can't be shown again.
+  const [created, setCreated] = useState<MemberAdded | null>(null);
   const t = tapi(tenant.slug);
   const add = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
     const fd = new FormData(form);
     run(async () => {
-      const { message } = await api<{ message: string }>(`${t}/members`, { body: { email: field(fd, "email"), role: field(fd, "role") } });
+      const added = await api<MemberAdded>(`${t}/members`, { body: { email: field(fd, "email"), role: field(fd, "role") } });
       form.reset();
+      if (added.tempPassword) setCreated(added);
       await revalidate();
-      notify(message);
+      notify(added.message);
     });
   };
   const remove = (id: number) =>
@@ -259,6 +262,12 @@ function Members({ s }: { s: SettingsData }) {
   return (
     <div className="panel">
       <h2 style={{ marginTop: 0 }}>Members</h2>
+      {created && (
+        <div className="flash" role="status">
+          New account for {created.email}. Temporary password (copy it now, it won't be shown again): <code>{created.tempPassword}</code>{" "}
+          <button type="button" className="sm" onClick={() => setCreated(null)}>Done</button>
+        </div>
+      )}
       <table>
         <thead><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr></thead>
         <tbody>

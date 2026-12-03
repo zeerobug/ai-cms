@@ -31,6 +31,7 @@ import {
   type JobDetail,
   type JobSummary,
   type MediaItem,
+  type MemberAdded,
   type PasswordInput,
   type Permission,
   type PublishData,
@@ -836,15 +837,14 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
     if (!email.includes("@")) throw new HttpError(400, "Please enter a valid email.");
     const role = roleParam(req.body?.role);
     let user = repo.userByEmail(email);
-    let message = `${email} is now ${role}.`;
+    let tempPassword: string | undefined;
     if (!user) {
-      const temp = crypto.randomBytes(9).toString("base64url");
-      repo.createUser(email, email.split("@")[0], hashPassword(temp));
+      tempPassword = crypto.randomBytes(9).toString("base64url");
+      repo.createUser(email, email.split("@")[0], hashPassword(tempPassword));
       user = repo.userByEmail(email)!;
-      message += ` New account created with temporary password: ${temp}`;
     }
     repo.setMembership(user.id, tn.id, role);
-    res.json({ message });
+    res.json({ message: `${email} is now ${role}.`, email, tempPassword } satisfies MemberAdded);
   });
 
   t.delete("/members/:uid", need("members.manage"), (req, res) => {
