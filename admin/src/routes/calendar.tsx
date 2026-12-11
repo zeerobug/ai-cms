@@ -45,8 +45,10 @@ export function Component() {
   const tenant = useTenant();
   const { revalidate, state } = useRevalidator();
 
-  // Keep the statuses current while the page is open.
-  const writing = data.calendars.some((c) => c.entries.some((e) => e.state === "writing"));
+  // Keep the statuses current while the page is open. A due recurring prompt gets its entry a moment later, so look again soon.
+  const writing = data.calendars.some(
+    (c) => c.entries.some((e) => e.state === "writing") || c.recurrences.some((r) => toDate(r.nextAt).getTime() <= Date.now()),
+  );
   useEffect(() => {
     const timer = setInterval(() => state === "idle" && revalidate(), writing ? 3000 : 30_000);
     return () => clearInterval(timer);
@@ -76,10 +78,24 @@ export function Component() {
   );
 }
 
-/** Month view of every series' publication dates. */
+const shiftMonth = (month: Date, n: number) => new Date(month.getFullYear(), month.getMonth() + n, 1);
+
+/**
+ * The dates between `from` and `to` on which a recurring prompt will run. They aren't entries yet (the server adds
+ * one when it is due), and like the server this steps in whole days of UTC time from `nextAt`.
+ */
+function upcoming(r: CalendarRecurrenceItem, from: Date, to: Date) {
+  const step = r.everyDays * 86_400_000;
+  const first = toDate(r.nextAt).getTime();
+  const dates: Date[] = [];
+  for (let t = first + Math.max(0, Math.ceil((from.getTime() - first) / step)) * step; t < to.getTime(); t += step) dates.push(new Date(t));
+  return dates;
+}
+
+/** Month view of every series' publication dates, including the coming runs of recurring prompts. */
 function Month({ data }: { data: CalendarData }) {
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
+  const shift = (n: number) => setMonth(shiftMonth(month, n));
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const offset = (month.getDay() + 6) % 7; // weeks start on Monday
   const byDay = new Map<string, (CalendarEntryItem & { series: string })[]>();
@@ -87,6 +103,15 @@ function Month({ data }: { data: CalendarData }) {
   for (const e of all.sort((a, b) => a.publishAt.localeCompare(b.publishAt))) {
     const key = dayKey(toDate(e.publishAt));
     byDay.set(key, [...(byDay.get(key) ?? []), e]);
+  }
+  const nextMonth = shiftMonth(month, 1);
+  const planned = data.calendars
+    .flatMap((c) => c.recurrences.flatMap((r) => upcoming(r, month, nextMonth).map((date) => ({ date, r, series: c.name }))))
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+  const plannedByDay = new Map<string, typeof planned>();
+  for (const p of planned) {
+    const key = dayKey(p.date);
+    plannedByDay.set(key, [...(plannedByDay.get(key) ?? []), p]);
   }
   return (
     <div className="panel">
@@ -106,6 +131,11 @@ function Month({ data }: { data: CalendarData }) {
               {byDay.get(key)?.map((e) => (
                 <div key={e.id} className="mt-1 truncate" title={`${e.series}: ${promptSummary(e.subject)} (${e.state})`}>
                   <StateBadge state={e.state} /> {promptSummary(e.subject)}
+                </div>
+              ))}
+              {plannedByDay.get(key)?.map(({ r, series }) => (
+                <div key={`r${r.id}`} className="mt-1 truncate text-slate-500" title={`${series}: ${promptSummary(r.prompt)} (recurring, not written yet)`}>
+                  ↻ {promptSummary(r.prompt)}
                 </div>
               ))}
             </div>
