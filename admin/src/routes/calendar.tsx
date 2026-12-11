@@ -130,12 +130,12 @@ function Month({ data }: { data: CalendarData }) {
               <div className="text-slate-400">{i + 1}</div>
               {byDay.get(key)?.map((e) => (
                 <div key={e.id} className="mt-1 truncate" title={`${e.series}: ${promptSummary(e.subject)} (${e.state})`}>
-                  <StateBadge state={e.state} /> {promptSummary(e.subject)}
+                  <StateBadge state={e.state} /> {e.state === "scheduled" ? e.series : promptSummary(e.subject)}
                 </div>
               ))}
               {plannedByDay.get(key)?.map(({ r, series }) => (
                 <div key={`r${r.id}`} className="mt-1 truncate text-slate-500" title={`${series}: ${promptSummary(r.prompt)} (recurring, not written yet)`}>
-                  ↻ {promptSummary(r.prompt)}
+                  ↻ {series}
                 </div>
               ))}
             </div>
