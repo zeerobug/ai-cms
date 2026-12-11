@@ -23,5 +23,6 @@ jobs:
             git reset --hard origin/main
             npm ci
             npm run build
-            pm2 reload ai-cms --update-env || pm2 start npm --name ai-cms -- start
+            # Run Node itself, not "npm start": pm2 must signal the process that holds the port.
+            pm2 reload ai-cms --update-env || NODE_ENV=production pm2 start "$(command -v node)" --name ai-cms --interpreter none -- --disable-warning=ExperimentalWarning --import tsx src/server.ts
             pm2 save
