@@ -13,6 +13,7 @@ export function Component() {
   const base = `/${tenant.slug}`;
   return (
     <>
+      <p style={{ fontSize: "4rem", fontWeight: 700, margin: "0 0 0.5rem" }}>Hello 👋</p>
       <h1>{tenant.name}</h1>
       {tenant.ai.enabled ? <AiArticleForm /> : <div className="panel">AI is disabled for this site.</div>}
       <h2>Recent articles {tenant.can["article.create"] && <Link className="btn sm sec" to={`${base}/articles/new`}>+ New article</Link>}</h2>
