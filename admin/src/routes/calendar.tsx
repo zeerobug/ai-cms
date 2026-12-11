@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLoaderData, useRevalidator, type LoaderFunctionArgs } from "react-router";
+import { promptSummary } from "../../../src/ai/limits";
 import type { CalendarData, CalendarEntryInput, CalendarEntryItem, CalendarInput, CalendarItem, CalendarRecurrenceInput, CalendarRecurrenceItem } from "../../../src/web/admin-types";
+import { MarkdownField } from "../markdown";
 import { api, load, tapi } from "../api";
 import { checked, field, useAction, useFlash, useTenant } from "../ui";
 
@@ -102,8 +104,8 @@ function Month({ data }: { data: CalendarData }) {
             <div key={key} className={`min-h-20 min-w-0 rounded-md border p-1 ${key === dayKey(new Date()) ? "border-brand-500" : "border-slate-200"}`}>
               <div className="text-slate-400">{i + 1}</div>
               {byDay.get(key)?.map((e) => (
-                <div key={e.id} className="mt-1 truncate" title={`${e.series}: ${e.subject} (${e.state})`}>
-                  <StateBadge state={e.state} /> {e.subject}
+                <div key={e.id} className="mt-1 truncate" title={`${e.series}: ${promptSummary(e.subject)} (${e.state})`}>
+                  <StateBadge state={e.state} /> {promptSummary(e.subject)}
                 </div>
               ))}
             </div>
@@ -195,7 +197,7 @@ function Entry({ e }: { e: CalendarEntryItem }) {
     <tr>
       <td className="muted">{toDate(e.publishAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
       <td>
-        {e.subject}
+        {promptSummary(e.subject, 200)}
         {e.recurring && <span className="muted"> (recurring)</span>}
         {e.articleId && <div className="muted">→ <Link to={`/${tenant.slug}/articles/${e.articleId}`}>{e.articleTitle}</Link></div>}
         {e.error && <div className="muted">{e.error}</div>}
@@ -237,18 +239,14 @@ function EntryForm({ calendarId, entry, done }: { calendarId?: number; entry?: C
   };
   return (
     <form onSubmit={submit} className={entry ? "" : "panel"}>
+      <MarkdownField label="Prompt" name="subject" required rows={6} defaultValue={entry?.subject} placeholder="How to store saffron" />
       <div className="row">
-        <div>
-          <label>Subject</label>
-          <input name="subject" required minLength={3} maxLength={500} defaultValue={entry?.subject} placeholder="How to store saffron" />
-        </div>
         <div>
           <label>Publication date and time</label>
           <input type="datetime-local" name="publishAt" required defaultValue={entry ? inputValue(toDate(entry.publishAt)) : ""} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
         </div>
       </div>
-      <label>Instructions <span className="muted">(optional)</span></label>
-      <input name="instructions" maxLength={4000} defaultValue={entry?.instructions} placeholder="Angle, points to cover, tags to use…" />
+      <MarkdownField label={<>Instructions <span className="muted">(optional)</span></>} name="instructions" rows={5} defaultValue={entry?.instructions} placeholder="Angle, points to cover, tags to use…" />
       <p className="actions">
         <button className="sm" disabled={busy}>{entry ? "Save" : "+ Add article"}</button>
         {entry && <button type="button" className="sm sec" onClick={done}>Cancel</button>}
@@ -267,7 +265,7 @@ function Recurrence({ r }: { r: CalendarRecurrenceItem }) {
   return (
     <div className="panel flex items-center justify-between gap-2">
       <div className="min-w-0">
-        <div>{r.prompt}</div>
+        <div>{promptSummary(r.prompt, 200)}</div>
         <div className="muted">
           Every {r.everyDays === 1 ? "day" : `${r.everyDays} days`} · next {toDate(r.nextAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
         </div>
@@ -301,8 +299,7 @@ function RecurrenceForm({ calendarId, recurrence: r, done }: { calendarId?: numb
   };
   return (
     <form onSubmit={submit} className="panel">
-      <label>Prompt</label>
-      <input name="prompt" required minLength={3} maxLength={500} defaultValue={r?.prompt} placeholder="Create an original recipe using spices" />
+      <MarkdownField label="Prompt" name="prompt" required rows={6} defaultValue={r?.prompt} placeholder="Create an original recipe using spices" />
       <div className="row">
         <div>
           <label>Repeat every (days)</label>
@@ -313,8 +310,7 @@ function RecurrenceForm({ calendarId, recurrence: r, done }: { calendarId?: numb
           <input type="datetime-local" name="nextAt" required defaultValue={r ? inputValue(toDate(r.nextAt)) : ""} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
         </div>
       </div>
-      <label>Instructions <span className="muted">(optional)</span></label>
-      <input name="instructions" maxLength={4000} defaultValue={r?.instructions} placeholder="Angle, points to cover, tags to use…" />
+      <MarkdownField label={<>Instructions <span className="muted">(optional)</span></>} name="instructions" rows={5} defaultValue={r?.instructions} placeholder="Angle, points to cover, tags to use…" />
       <p className="actions">
         <button className="sm" disabled={busy}>{r ? "Save" : "+ Add recurring prompt"}</button>
         {r && <button type="button" className="sm sec" onClick={done}>Cancel</button>}

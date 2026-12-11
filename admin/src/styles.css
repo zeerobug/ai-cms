@@ -124,10 +124,22 @@
   .toast { @apply animate-toast-in cursor-pointer rounded-lg border-l-4 border-emerald-400 bg-slate-800 px-4 py-3 text-sm text-white shadow-xl; }
   .toast.err { @apply border-red-400; }
 
+  /* Markdown prompt editor */
+  .md-field textarea { @apply min-h-20 resize-y rounded-t-none; }
+  .md-bar { @apply flex flex-wrap items-center gap-1 rounded-t-lg border border-b-0 border-slate-300 bg-slate-50 p-1; }
+  .md-count { @apply mt-0.5 text-right text-xs text-slate-400; }
+  .md-preview { @apply max-h-96 min-h-20 overflow-auto break-words rounded-b-lg border border-slate-300 bg-white px-3 py-2 text-sm; }
+  .md-preview :is(p, ul, ol, blockquote, pre, h2, h3, aside) { @apply my-2; }
+  .md-preview ul { @apply list-disc pl-5; }
+  .md-preview ol { @apply list-decimal pl-5; }
+  .md-preview blockquote, .md-preview aside { @apply border-l-4 border-slate-200 pl-3 text-slate-600; }
+  .md-preview pre { @apply overflow-auto rounded-md bg-slate-100 p-2; }
+  .md-preview img { @apply max-w-full; }
+
   /* Image picker */
   .picker { @apply mb-1 mt-2; }
-  .picker .gen { @apply mt-2 flex gap-2; }
-  .picker .gen input { @apply flex-1; }
+  .picker .gen { @apply mt-2 flex flex-col items-start gap-2; }
+  .picker .gen .md-field { @apply self-stretch; }
   .media-grid { @apply mt-3 grid grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-2; }
   .media-item { @apply relative; }
   .media-item > button:first-child { @apply block w-full overflow-hidden rounded-lg border-2 border-transparent bg-slate-100 p-0 shadow-none hover:border-brand-600 hover:bg-slate-100; }

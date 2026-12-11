@@ -1,0 +1,27 @@
+name: Deploy ai-cms
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: deploy-ai-cms
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}   # deploy
+          key: ${{ secrets.SSH_KEY }}
+          command_timeout: 20m
+          script: |
+            set -e
+            export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+            cd /home/ai-cms
+            git fetch --all
+            git reset --hard origin/main
+            npm ci
+            npm run build
+            pm2 reload ai-cms --update-env || pm2 start npm --name ai-cms -- start
+            pm2 save

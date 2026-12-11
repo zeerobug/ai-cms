@@ -33,7 +33,8 @@ export function Component() {
       <h1>AI {job.kind} job #{job.id}</h1>
       {(job.usage?.some((u) => u.model === "mock") || (!done && tenant.ai.provider === "mock")) && <MockWarning />}
       <div className="panel">
-        <p><strong>Request:</strong> {job.request}</p>
+        <p><strong>Request:</strong></p>
+        <div className="mb-3 max-h-60 overflow-auto whitespace-pre-wrap break-words text-sm">{job.request}</div>
         {!done && <div><span className="spinner" /> Working… the AI is {{ article: "writing", theme: "designing", seo: "optimizing for search engines" }[job.kind]}. This page updates automatically.</div>}
         {job.status === "failed" && (
           <>

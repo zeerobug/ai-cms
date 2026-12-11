@@ -1,7 +1,9 @@
 import { useRef, type ChangeEvent, type FormEvent } from "react";
 import { Link, useLoaderData, useNavigate, useRevalidator, type LoaderFunctionArgs } from "react-router";
+import { promptSummary } from "../../../src/ai/limits";
 import type { ThemeSummary } from "../../../src/web/admin-types";
 import { api, load, tapi } from "../api";
+import { MarkdownField } from "../markdown";
 import { AiBadge, checked, field, useAction, useFlash, useTenant } from "../ui";
 
 /** Same limit as the server (themes/palette.ts MAX_PALETTE_INPUT). */
@@ -78,7 +80,7 @@ function AiThemeForm({ themes }: { themes: ThemeSummary[] }) {
     <form onSubmit={submit} className="panel ai">
       <h2 style={{ marginTop: 0 }}>✨ Describe the look you want</h2>
       <p className="muted">The AI designs a theme using the shared template system: colors, fonts, layout, hero, header and card styles.</p>
-      <textarea name="prompt" required minLength={3} placeholder="e.g. A calm Japanese-inspired look with lots of whitespace, serif headings and a muted green palette. Magazine-style homepage." />
+      <MarkdownField label="Design request" name="prompt" required placeholder="e.g. A calm Japanese-inspired look with lots of whitespace, serif headings and a muted green palette. Magazine-style homepage." />
       <div className="row"><div><label>Start from</label><BaseThemeSelect themes={themes} /></div></div>
       <PaletteField hint="The AI builds the colors from it; colors named after a role (primary, background, …) are kept exactly." />
       {tenant.ai.imageProvider && <label className="check"><input type="checkbox" name="heroImage" /> Also generate a hero image for the home page</label>}
@@ -149,7 +151,7 @@ function ThemeCard({ theme: th, canDesign }: { theme: ThemeSummary; canDesign: b
       <strong>{th.name}</strong> {th.active && <span className="badge b-published">live</span>} {th.source === "ai" && <AiBadge />}
       <div className="swatch">{th.swatch.map((c, i) => <span key={i} style={{ background: c }} />)}</div>
       <div className="muted">{th.description}</div>
-      {th.prompt && <p className="muted">“{th.prompt.slice(0, 120)}”</p>}
+      {th.prompt && <p className="muted">“{promptSummary(th.prompt, 120)}”</p>}
       <div className="actions">
         <a className="btn sm sec" href={`/admin/${tenant.slug}/design/${th.id}/preview`} target="_blank" rel="noreferrer">Preview</a>
         {canDesign && (

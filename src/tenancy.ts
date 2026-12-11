@@ -1,3 +1,4 @@
+import { MAX_PROMPT_LENGTH } from "./ai/limits.js";
 import { z } from "zod";
 import { config } from "./config.js";
 
@@ -58,7 +59,7 @@ export const TenantSettingsSchema = z.object({
           defaultTone: z.string().max(200).default("informative and engaging"),
           defaultLength: z.enum(["short", "medium", "long"]).default("medium"),
           language: z.string().max(60).default("English"),
-          brandVoice: z.string().max(4000).default(""),
+          brandVoice: z.string().max(MAX_PROMPT_LENGTH).default(""),
           /** Max AI articles per calendar month (0 = unlimited). */
           monthlyLimit: z.number().int().min(0).default(100),
         })

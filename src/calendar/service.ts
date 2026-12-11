@@ -1,3 +1,4 @@
+import { promptSummary } from "../ai/limits.js";
 import type { AiService } from "../ai/service.js";
 import type { Mailer } from "../mail/mailer.js";
 import { safeJson, type ArticleRow, type CalendarRow, type Repo, type Tenant } from "../repo.js";
@@ -134,7 +135,7 @@ export class CalendarService {
       const calendar = this.repo.calendar(e.tenant_id, e.calendar_id);
       const article = e.article_id ? this.repo.article(e.tenant_id, e.article_id) : undefined;
       if (!t || !calendar) continue;
-      const title = article?.title ?? e.subject;
+      const title = article?.title ?? promptSummary(e.subject);
       const url = article && this.opts.articleUrl(t, article);
       const { total, published } = this.repo.calendarProgress(t.id, calendar.id);
       await this.deliver(
@@ -147,7 +148,7 @@ export class CalendarService {
             `“${title}” has been published on ${t.name}.`,
             url ? url : "",
             `Calendar: ${calendar.name} (${published} of ${total} published)`,
-            `Subject: ${e.subject}`,
+            `Subject: ${promptSummary(e.subject)}`,
           ].filter(Boolean).join("\n\n"),
         },
         (error) => this.repo.recordCalendarEntryMail(t.id, e.id, error),
@@ -168,7 +169,7 @@ export class CalendarService {
             entries.map((e) => {
               const a = e.article_id ? this.repo.article(t.id, e.article_id) : undefined;
               const url = a && this.opts.articleUrl(t, a);
-              return `- ${a?.title ?? e.subject}${url ? `\n  ${url}` : ""}`;
+              return `- ${a?.title ?? promptSummary(e.subject)}${url ? `\n  ${url}` : ""}`;
             }).join("\n"),
           ].join("\n\n"),
         },

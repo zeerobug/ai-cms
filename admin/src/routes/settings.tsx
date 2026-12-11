@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useLoaderData, useNavigate, useRevalidator, type LoaderFunctionArgs } from "react-router";
 import type { AiSettings, ArticleLength, Effort, MemberAdded, PasswordInput, Role, SeoSettings, SettingsData, SettingsInput } from "../../../src/web/admin-types";
 import { api, ApiFailure, load, tapi, useSession } from "../api";
+import { MarkdownField } from "../markdown";
 import { checked, field, RoleSelect, useAction, useFlash, useTenant } from "../ui";
 
 /** `null` for roles without `settings.manage`: they only get the password form. */
@@ -177,8 +178,7 @@ function SettingsForm({ s }: { s: SettingsData }) {
           <div><label>Default tone</label><input name="defaultTone" defaultValue={ai.articles.defaultTone} /></div>
           <div><label>Default length</label><select name="defaultLength" defaultValue={ai.articles.defaultLength}>{LENGTHS.map((l) => <option key={l}>{l}</option>)}</select></div>
         </div>
-        <label>Brand voice & editorial guidelines (given to the AI on every article)</label>
-        <textarea name="brandVoice" defaultValue={ai.articles.brandVoice} placeholder="Audience, style rules, words to avoid, house style…" />
+        <MarkdownField label="Brand voice & editorial guidelines (given to the AI on every article)" name="brandVoice" defaultValue={ai.articles.brandVoice} placeholder="Audience, style rules, words to avoid, house style…" />
 
         <h2>Design</h2>
         <label className="check"><input type="checkbox" name="autoApply" defaultChecked={ai.themes.autoApply} /> Allow AI-designed themes to be applied to the live site immediately</label>

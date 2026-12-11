@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useLoaderData, useNavigate, type LoaderFunctionArgs } from "react-router";
 import type { Dashboard } from "../../../src/web/admin-types";
 import { api, load, tapi } from "../api";
+import { MarkdownField } from "../markdown";
 import { ArticleTable, checked, field, JobsTable, useAction, useTenant } from "../ui";
 
 export const loader = ({ params, request }: LoaderFunctionArgs) => load<Dashboard>(`${tapi(params.tenant!)}/dashboard`, request);
@@ -49,10 +50,8 @@ function AiArticleForm() {
   return (
     <form onSubmit={submit} className="panel ai">
       <h2 style={{ marginTop: 0 }}>✨ Ask the AI to write an article</h2>
-      <label>What should it be about?</label>
-      <input name="topic" required minLength={3} placeholder="e.g. How small cafés can use loyalty programs without an app" />
-      <label>Extra instructions (optional)</label>
-      <textarea name="instructions" style={{ minHeight: "4rem" }} placeholder="Angle, audience, key points, links to include…" />
+      <MarkdownField label="What should it be about?" name="topic" required rows={6} placeholder="e.g. How small cafés can use loyalty programs without an app" />
+      <MarkdownField label="Extra instructions (optional)" name="instructions" placeholder="Angle, audience, key points, links to include…" />
       <div className="row">
         <div><label>Tone</label><input name="tone" placeholder={tenant.ai.defaultTone} /></div>
         <div>
@@ -69,7 +68,7 @@ function AiArticleForm() {
       <label className="check">
         <input type="checkbox" checked={designLook} onChange={(e) => setDesignLook(e.target.checked)} /> Also design a custom look for this article
       </label>
-      {designLook && <input name="designBrief" placeholder="Optional design brief, e.g. warm, rustic, handwritten feel" />}
+      {designLook && <MarkdownField label="Design brief (optional)" name="designBrief" rows={4} placeholder="e.g. warm, rustic, handwritten feel" />}
       {tenant.ai.imageProvider ? (
         <label className="check"><input type="checkbox" name="coverImage" /> Generate a cover image</label>
       ) : (

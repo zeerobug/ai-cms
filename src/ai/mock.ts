@@ -2,6 +2,7 @@ import zlib from "node:zlib";
 import { markdownToBlocks, plainText, slugify, type Block } from "../content/blocks.js";
 import { paletteToColors } from "../themes/palette.js";
 import type { AiTheme } from "../themes/spec.js";
+import { promptSummary } from "./limits.js";
 import type { AIProvider, ArticleDraft, ArticleRequest, ImageRequest, SeoDraft, SeoRequest, SiteSeo, SiteSeoRequest, SocialCopy, SocialRequest, ThemeRequest } from "./provider.js";
 
 /**
@@ -17,7 +18,8 @@ export class MockProvider implements AIProvider {
 
   async writeArticle(req: ArticleRequest) {
     await sleep(this.delayMs);
-    const base = req.topic.trim().replace(/\.$/, "");
+    // A prompt can be long Markdown; the mock names its article after the first line.
+    const base = promptSummary(req.topic, 80).replace(/\.$/, "");
     let topic = base;
     for (let n = 2; req.covered?.some((c) => c.subject === topic); n++) topic = `${base} (angle ${n})`;
     const Topic = topic.charAt(0).toUpperCase() + topic.slice(1);
@@ -63,8 +65,8 @@ export class MockProvider implements AIProvider {
     const p = req.prompt.toLowerCase();
     const cur = req.current;
     const theme: AiTheme = structuredClone(cur);
-    theme.name = req.prompt.split(/\s+/).slice(0, 3).join(" ").replace(/^\w/, (c) => c.toUpperCase()) || "Custom";
-    theme.description = `Generated from: ${req.prompt}`;
+    theme.name = promptSummary(req.prompt).split(/\s+/).slice(0, 3).join(" ").replace(/^\w/, (c) => c.toUpperCase()) || "Custom";
+    theme.description = `Generated from: ${promptSummary(req.prompt, 300)}`;
 
     const palettes: [RegExp, Partial<AiTheme["colors"]>][] = [
       [/dark|night|midnight|tech|cyber|neon/, { background: "#0b0f19", surface: "#131a2a", text: "#e8ecf4", muted: "#94a0b8", border: "#263046", primary: "#8b5cf6", primaryText: "#ffffff", accent: "#22d3ee" }],

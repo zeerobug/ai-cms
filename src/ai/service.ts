@@ -11,6 +11,7 @@ import { describePalette, parsePalette, type Palette } from "../themes/palette.j
 import { normalizeTheme } from "../themes/spec.js";
 import { decryptSecret } from "../util/secrets.js";
 import { AnthropicProvider } from "./anthropic.js";
+import { MAX_PROMPT_LENGTH } from "./limits.js";
 import { findRepeat } from "./memory.js";
 import { MockProvider } from "./mock.js";
 import { OpenAIProvider } from "./openai.js";
@@ -24,14 +25,14 @@ export class PolicyError extends Error {
 }
 
 export const ArticleJobInput = z.object({
-  topic: z.string().trim().min(3).max(500),
-  instructions: z.string().max(4000).optional().default(""),
+  topic: z.string().trim().min(3).max(MAX_PROMPT_LENGTH),
+  instructions: z.string().max(MAX_PROMPT_LENGTH).optional().default(""),
   tone: z.string().max(200).optional(),
   length: z.enum(["short", "medium", "long"]).optional(),
   /** Ask for the article to go live immediately (still subject to site policy). */
   publish: z.boolean().optional().default(false),
   /** Also design a dedicated look for this article. true = let the AI decide; string = design brief. */
-  designLook: z.union([z.boolean(), z.string().max(1000)]).optional().default(false),
+  designLook: z.union([z.boolean(), z.string().max(MAX_PROMPT_LENGTH)]).optional().default(false),
   /** Also generate a cover image (needs an image-capable provider; skipped with a note otherwise). */
   coverImage: z.boolean().optional().default(false),
   /** For prompts that are run again and again: write about something the site hasn't covered. */
@@ -40,7 +41,7 @@ export const ArticleJobInput = z.object({
 export type ArticleJobInput = z.input<typeof ArticleJobInput>;
 
 export const ThemeJobInput = z.object({
-  prompt: z.string().trim().min(3).max(2000),
+  prompt: z.string().trim().min(3).max(MAX_PROMPT_LENGTH),
   /** Apply to the live site immediately (still subject to site policy). */
   apply: z.boolean().optional().default(false),
   /** Theme to start from; defaults to the active theme. */
@@ -58,7 +59,7 @@ export const ThemeJobInput = z.object({
 export type ThemeJobInput = z.input<typeof ThemeJobInput>;
 
 export const ImageJobInput = z.object({
-  prompt: z.string().trim().min(3).max(2000),
+  prompt: z.string().trim().min(3).max(MAX_PROMPT_LENGTH),
   aspect: z.enum(IMAGE_ASPECTS as [ImageAspect, ...ImageAspect[]]).optional().default("landscape"),
   alt: z.string().max(300).optional(),
 });

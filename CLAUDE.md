@@ -53,6 +53,7 @@ Config comes from env vars, loaded from `.env` if present (see `.env.example`; r
   - `src/routes/*.tsx` — one module per page, exporting `Component` and usually `loader`. `tenant.tsx` is the `/:tenant` layout (route id `"tenant"`); pages read its data with `useTenant()`.
   - `src/api.ts` — `api()` fetch wrapper (adds JSON + `X-CSRF-Token`), `load()` for loaders (a 401 redirects to `/login`), session store (`useSession`).
   - `src/media.tsx` — `ImagePicker` (upload / generate with AI / pick from library), used for article covers, body images and theme heroes.
+  - `src/markdown.tsx` — `MarkdownField`, the editor for every AI prompt field (toolbar, preview through `content/blocks.ts`). Prompts allow `MAX_PROMPT_LENGTH` characters (`src/ai/limits.ts`); show them in lists and emails with `promptSummary`.
   - `src/ui.tsx` — shared components, flash messages (`useFlash`, or `navigate(to, { state: { flash } })` across pages), `useAction()` for busy state + error flash.
 
 ## Rules to keep

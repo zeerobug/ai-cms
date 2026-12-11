@@ -1,6 +1,7 @@
-import { useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useState, type ChangeEvent } from "react";
 import type { ImageAspect, ImageGenerateInput, MediaItem } from "../../src/web/admin-types";
 import { api, tapi, upload } from "./api";
+import { MarkdownField } from "./markdown";
 import { useAction, useFlash, useTenant } from "./ui";
 
 /** Same limit as the server (content/media.ts MAX_IMAGE_BYTES). */
@@ -59,12 +60,6 @@ export function ImagePicker({
       notify("Image generated.");
     }).finally(() => setGenerating(false));
   };
-  const onPromptKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== "Enter") return;
-    e.preventDefault(); // don't submit the surrounding form
-    generate();
-  };
-
   const toggleLibrary = () => (library ? setLibrary(null) : run(async () => setLibrary(await api<MediaItem[]>(`${t}/media`))));
   const remove = (m: MediaItem) => {
     if (!confirm("Delete this image from the library? Pages that use it will show a broken image.")) return;
@@ -90,7 +85,7 @@ export function ImagePicker({
       {tenant.ai.enabled &&
         (tenant.ai.imageProvider ? (
           <div className="gen">
-            <input value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={onPromptKey} maxLength={2000} placeholder="Describe an image for the AI to create…" />
+            <MarkdownField label="Image prompt" rows={3} defaultValue={suggestion} onChange={setPrompt} onSubmit={generate} placeholder="Describe an image for the AI to create…" />
             <button type="button" className="sm" onClick={generate} disabled={busy}>✨ Generate</button>
           </div>
         ) : (

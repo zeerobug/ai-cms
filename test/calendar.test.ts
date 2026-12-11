@@ -199,3 +199,21 @@ test("calendar: a recurring prompt writes every N days and never repeats a subje
   assert.match(data.calendars[0].entries.find((e) => e.state === "failed")!.error!, /repeating/);
   assert.ok(data.calendars[0].entries.every((e) => e.recurring));
 });
+
+test("calendar: long Markdown prompts are kept whole and summarized in one line", async () => {
+  const api = await login("o@cal.com", "pw-owner-1");
+  const t = makeSite("longprompt", true);
+  sent.length = 0;
+  const { body: c } = await api("POST", "longprompt/calendar", { name: "Long", notifyEmail: "me@x.com" });
+  const prompt = `## Smoked **paprika**\n\n${"- one more detail to cover\n".repeat(300)}`.trim();
+  assert.ok(prompt.length > 5000);
+  const add = (subject: string) => api("POST", `longprompt/calendar/${c.id}/entries`, { subject, instructions: prompt, publishAt: later() });
+  assert.equal((await add("x".repeat(20_001))).status, 400);
+  const { status, body: e } = await add(prompt);
+  assert.equal(status, 201);
+  assert.equal(repo.calendarEntry(t.id, e.id)!.subject, prompt);
+  makeDue(e.id);
+  await cycle("longprompt");
+  assert.equal(repo.articles(t.id)[0].title, "A practical guide to Smoked paprika");
+  assert.match(sent[0].text, /^Subject: Smoked paprika$/m);
+});

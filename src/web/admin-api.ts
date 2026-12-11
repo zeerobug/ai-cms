@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { safeUrl } from "../util/html.js";
+import { MAX_PROMPT_LENGTH, promptSummary } from "../ai/limits.js";
 import type { CalendarService } from "../calendar/service.js";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ZodError } from "zod";
@@ -661,9 +662,9 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
   const readEntry = (body: unknown, keep?: string) => {
     const b = (body ?? {}) as Partial<CalendarEntryInput>;
     const topic = ArticleJobInput.shape.topic.safeParse(str(b.subject));
-    if (!topic.success) throw new HttpError(400, "The subject must be between 3 and 500 characters.");
+    if (!topic.success) throw new HttpError(400, `The prompt must be between 3 and ${MAX_PROMPT_LENGTH} characters.`);
     const instructions = str(b.instructions).trim();
-    if (instructions.length > 4000) throw new HttpError(400, "The instructions are too long (4000 characters at most).");
+    if (instructions.length > MAX_PROMPT_LENGTH) throw new HttpError(400, `The instructions are too long (${MAX_PROMPT_LENGTH} characters at most).`);
     const raw = str(b.publishAt);
     const date = /(Z|[+-]\d\d:?\d\d)$/.test(raw) ? new Date(raw) : new Date(NaN);
     if (Number.isNaN(date.getTime()) || date.getUTCFullYear() > 9999) throw new HttpError(400, "Please choose a publication date and time.");
@@ -976,7 +977,7 @@ function jobRequest(j: JobRow) {
   return String(input.topic ?? input.prompt ?? input.label ?? "");
 }
 
-const jobSummary = (j: JobRow): JobSummary => ({ id: j.id, kind: j.kind, request: jobRequest(j).slice(0, 120), status: j.status, error: j.error, createdAt: j.created_at });
+const jobSummary = (j: JobRow): JobSummary => ({ id: j.id, kind: j.kind, request: promptSummary(jobRequest(j), 120), status: j.status, error: j.error, createdAt: j.created_at });
 
 const deploySummary = (d: DeployRow): DeploySummary => ({
   id: d.id,
