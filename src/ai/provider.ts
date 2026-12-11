@@ -6,6 +6,7 @@ import type { AiTheme, ThemeSpec } from "../themes/spec.js";
 
 export const ArticleDraftSchema = z.object({
   title: z.string(),
+  subject: z.string().describe("The specific thing this article is about, in 2-6 words (e.g. the dish, ingredient or question), not the broad topic"),
   summary: z.string().describe("1-2 sentence standfirst shown under the title and on cards"),
   seoTitle: z.string().describe("Title tag for search results: at most 55 characters, main keyword near the start, no site name"),
   seoDescription: z.string().describe("Meta description: 120-155 characters, includes the main keyword, invites the click"),
@@ -27,6 +28,8 @@ export interface ArticleRequest {
   brandVoice: string;
   site: { name: string; tagline: string };
   existingTitles: string[];
+  /** Set for recurring prompts: what the site already covered. The article must be about something else. */
+  covered?: { subject: string; title: string }[];
   model: string;
   effort: Effort;
 }

@@ -17,7 +17,9 @@ export class MockProvider implements AIProvider {
 
   async writeArticle(req: ArticleRequest) {
     await sleep(this.delayMs);
-    const topic = req.topic.trim().replace(/\.$/, "");
+    const base = req.topic.trim().replace(/\.$/, "");
+    let topic = base;
+    for (let n = 2; req.covered?.some((c) => c.subject === topic); n++) topic = `${base} (angle ${n})`;
     const Topic = topic.charAt(0).toUpperCase() + topic.slice(1);
     const sections = { short: 2, medium: 3, long: 5 }[req.length];
     const blocks: Block[] = [
@@ -41,6 +43,7 @@ export class MockProvider implements AIProvider {
 
     const value: ArticleDraft = {
       title: `A practical guide to ${topic}`,
+      subject: topic,
       summary: `Everything you need to know about ${topic}, without the jargon.`,
       seoTitle: `${Topic}: a practical guide`.slice(0, 55),
       seoDescription: `A clear, practical guide to ${topic}.`.slice(0, 155),

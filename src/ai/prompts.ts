@@ -113,8 +113,12 @@ export function articleUserPrompt(req: ArticleRequest): string {
     `Language: ${req.language}`,
     `Tone: ${req.tone}`,
     `Length: ${LENGTH_GUIDE[req.length]}`,
-    req.existingTitles.length &&
+    !req.covered && req.existingTitles.length &&
     `Already published on this site (avoid duplicating these angles):\n${req.existingTitles.map((t) => `- ${t}`).join("\n")}`,
+    req.covered?.length &&
+    `Your memory of what this site has already covered (subject: title):\n${req.covered.map((c) => `- ${c.subject ? `${c.subject}: ` : ""}${c.title}`).join("\n")}`,
+    req.covered &&
+    "This request recurs. Pick one specific subject that is not in your memory, not even reworded or from a slightly different angle.",
     `Write an article about: ${req.topic}`,
     req.instructions && `Additional instructions:\n${req.instructions}`,
   ]

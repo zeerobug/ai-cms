@@ -9,7 +9,8 @@ export const MAX_MAIL_ATTEMPTS = 10;
 /**
  * Publication calendar: when an entry is due, the AI writes an article on its subject (under the
  * site's normal AI policy, on behalf of the person who created the calendar), and the calendar's
- * address is emailed when each article goes live and once when all of them have.
+ * address is emailed when each article goes live and once when all of them have. A series can also
+ * hold recurring prompts, which add an entry every N days (such a series never "finishes").
  *
  * Everything is driven by `tick()`, which reads its state from the database, so a restart loses
  * nothing: overdue entries are written on the next tick and unsent emails are sent then. A site
@@ -63,6 +64,7 @@ export class CalendarService {
         do {
           this.again = false;
           this.collectResults();
+          this.addRecurring();
           this.startDue();
           this.notePublished();
           await this.sendMail();
@@ -87,6 +89,11 @@ export class CalendarService {
     }
   }
 
+  /** Turns each due recurring prompt into an entry, which is then written like any other. */
+  private addRecurring() {
+    for (const r of this.repo.dueCalendarRecurrences()) this.repo.spawnCalendarEntry(r);
+  }
+
   private startDue() {
     for (const e of this.repo.dueCalendarEntries()) {
       if (this.repo.calendarBusy(e.tenant_id)) continue;
@@ -103,6 +110,7 @@ export class CalendarService {
           topic: e.subject,
           instructions: e.instructions,
           publish: true,
+          newSubject: !!e.recurring,
           coverImage: !!calendar.cover_image,
         });
         this.repo.setCalendarEntryJob(t.id, e.id, jobId);

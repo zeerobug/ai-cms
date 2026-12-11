@@ -154,3 +154,48 @@ test("calendar: a failed article is reported and can be retried", async () => {
   entry = ((await api("GET", "auto/calendar")).body as CalendarData).calendars[0].entries[0];
   assert.equal(entry.state, "published");
 });
+
+test("calendar: a recurring prompt writes every N days and never repeats a subject", async () => {
+  const api = await login("o@cal.com", "pw-owner-1");
+  const t = makeSite("recurring", true);
+  const { body: c } = await api("POST", "recurring/calendar", { name: "Weekly", notifyEmail: "me@x.com" });
+  const input = { prompt: "Spices", instructions: "", everyDays: 7, nextAt: later() };
+  assert.equal((await api("POST", `recurring/calendar/${c.id}/recurrences`, { ...input, everyDays: 0 })).status, 400);
+  const { body: r } = await api("POST", `recurring/calendar/${c.id}/recurrences`, input);
+  assert.equal((await api("DELETE", `auto/calendar/recurrences/${r.id}`)).status, 404);
+
+  sent.length = 0;
+  // Three weeks overdue (server was down): one article, and the next date lands in the future.
+  const makeRuleDue = () => run(db, "UPDATE calendar_recurrences SET next_at = datetime('now', '-22 days') WHERE id = ?", r.id);
+  makeRuleDue();
+  await cycle("recurring");
+  await cycle("recurring");
+  assert.equal(repo.articles(t.id).length, 1);
+  assert.ok(repo.calendarRecurrence(t.id, r.id)!.next_at > new Date().toISOString().slice(0, 19).replace("T", " "));
+
+  // Deleting an article doesn't make the AI forget it.
+  run(db, "DELETE FROM articles WHERE tenant_id = ?", t.id);
+  makeRuleDue();
+  await cycle("recurring");
+  assert.deepEqual(repo.coveredSubjects(t.id).map((m) => m.subject).sort(), ["Spices", "Spices (angle 2)"]);
+  assert.ok(!sent.some((m) => m.subject.startsWith("Series finished")), "a recurring series doesn't finish");
+
+  // A provider that ignores its memory gets one retry, then the entry fails instead of posting twice.
+  const mock = new MockProvider();
+  let calls = 0;
+  const original = ai.provider;
+  ai.provider = Object.assign(new MockProvider(), {
+    writeArticle: (req: Parameters<MockProvider["writeArticle"]>[0]) => (calls++, mock.writeArticle({ ...req, covered: [] })),
+  });
+  try {
+    makeRuleDue();
+    await cycle("recurring");
+  } finally {
+    ai.provider = original;
+  }
+  assert.equal(calls, 2);
+  assert.equal(repo.articles(t.id).length, 1);
+  const data = (await api("GET", "recurring/calendar")).body as CalendarData;
+  assert.match(data.calendars[0].entries.find((e) => e.state === "failed")!.error!, /repeating/);
+  assert.ok(data.calendars[0].entries.every((e) => e.recurring));
+});

@@ -184,6 +184,32 @@ CREATE TABLE IF NOT EXISTS calendar_entries (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Recurring prompts of a series: every every_days days one calendar entry is created from them.
+CREATE TABLE IF NOT EXISTS calendar_recurrences (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  calendar_id INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+  prompt TEXT NOT NULL,
+  instructions TEXT NOT NULL DEFAULT '',
+  every_days INTEGER NOT NULL CHECK (every_days >= 1),
+  next_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- What the AI has already written about, so recurring prompts don't repeat a subject.
+-- Kept when the article is deleted: it was still posted.
+CREATE TABLE IF NOT EXISTS ai_memory (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  article_id INTEGER REFERENCES articles(id) ON DELETE SET NULL,
+  subject TEXT NOT NULL,
+  title TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_memory ON ai_memory(tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_ai_memory_article ON ai_memory(article_id);
+CREATE INDEX IF NOT EXISTS idx_calendar_recurrences ON calendar_recurrences(next_at);
 CREATE INDEX IF NOT EXISTS idx_calendar_entries ON calendar_entries(tenant_id, calendar_id, publish_at);
 CREATE INDEX IF NOT EXISTS idx_calendar_due ON calendar_entries(status, publish_at);
 CREATE INDEX IF NOT EXISTS idx_social_tenant ON social_posts(tenant_id, id);
@@ -209,6 +235,8 @@ export function openDb(file = config.dbPath): DB {
   addColumnIfMissing(db, "articles", "image_alt", "TEXT NOT NULL DEFAULT ''");
   // Title tag for search results ('' = the article title).
   addColumnIfMissing(db, "articles", "seo_title", "TEXT NOT NULL DEFAULT ''");
+  // Entries created by a recurring prompt: the AI must pick a subject it hasn't covered.
+  addColumnIfMissing(db, "calendar_entries", "recurring", "INTEGER NOT NULL DEFAULT 0");
   migrateJobKinds(db);
   // Jobs that were running when the process died can never finish.
   db.prepare(

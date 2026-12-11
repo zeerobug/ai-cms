@@ -26,6 +26,7 @@ import {
   type CalendarEntryInput,
   type CalendarEntryItem,
   type CalendarInput,
+  type CalendarRecurrenceInput,
   type Dashboard,
   type DeploySummary,
   type JobDetail,
@@ -613,6 +614,7 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
           e.status !== "written" ? e.status : a?.status === "published" || (!a && e.published_at) ? "published" : a ? "review" : "removed",
         articleId: a?.id ?? null,
         articleTitle: a?.title ?? null,
+        recurring: !!e.recurring,
         error: e.error,
         emailedAt: e.notified_at,
         emailError: e.notified_at ? null : e.mail_error,
@@ -628,6 +630,13 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
         finishedAt: c.notified_at,
         emailError: c.notified_at ? null : c.mail_error,
         entries: repo.calendarEntries(tn.id, c.id).map(entry),
+        recurrences: repo.calendarRecurrences(tn.id, c.id).map((r) => ({
+          id: r.id,
+          prompt: r.prompt,
+          instructions: r.instructions,
+          everyDays: r.every_days,
+          nextAt: r.next_at,
+        })),
       })),
       mailConfigured: calendar.mailConfigured,
       warning: !s.enabled
@@ -663,6 +672,18 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
     if (publishAt.slice(0, 16) !== keep?.slice(0, 16) && date.getTime() < Date.now() - 5 * 60_000)
       throw new HttpError(400, "That date is in the past.");
     return { subject: topic.data, instructions, publishAt };
+  };
+  const readRecurrence = (body: unknown, keep?: string) => {
+    const b = (body ?? {}) as Partial<CalendarRecurrenceInput>;
+    const e = readEntry({ subject: b.prompt, instructions: b.instructions, publishAt: b.nextAt }, keep);
+    const everyDays = Number(b.everyDays);
+    if (!Number.isInteger(everyDays) || everyDays < 1 || everyDays > 365) throw new HttpError(400, "Repeat every 1 to 365 days.");
+    return { prompt: e.subject, instructions: e.instructions, everyDays, nextAt: e.publishAt };
+  };
+  const findRecurrence = (res: Response, id: unknown) => {
+    const r = repo.calendarRecurrence(tenantOf(res).id, num(id));
+    if (!r) throw new HttpError(404, "Recurring prompt not found.");
+    return r;
   };
   const findCalendar = (res: Response, id: unknown) => {
     const c = repo.calendar(tenantOf(res).id, num(id));
@@ -702,6 +723,28 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
     const id = repo.createCalendarEntry(tenantOf(res).id, c.id, readEntry(req.body));
     calendar.poke();
     res.status(201).json({ id });
+  });
+
+  t.post("/calendar/:id/recurrences", need("article.publish"), (req, res) => {
+    const c = findCalendar(res, req.params.id);
+    const id = repo.createCalendarRecurrence(tenantOf(res).id, c.id, readRecurrence(req.body));
+    calendar.poke();
+    res.status(201).json({ id });
+  });
+
+  t.put("/calendar/recurrences/:id", need("article.publish"), (req, res) => {
+    const r = findRecurrence(res, req.params.id);
+    repo.updateCalendarRecurrence(tenantOf(res).id, r.id, readRecurrence(req.body, r.next_at));
+    calendar.poke();
+    res.json({ id: r.id });
+  });
+
+  /** Stops repeating; entries and articles it already created are kept. */
+  t.delete("/calendar/recurrences/:id", need("article.publish"), (req, res) => {
+    const r = findRecurrence(res, req.params.id);
+    repo.deleteCalendarRecurrence(tenantOf(res).id, r.id);
+    calendar.poke();
+    res.json({ ok: true });
   });
 
   t.put("/calendar/entries/:id", need("article.publish"), (req, res) => {

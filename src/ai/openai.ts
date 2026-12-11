@@ -34,11 +34,19 @@ export function openAiModelFor(model: string): string {
 
 export class OpenAIProvider implements AIProvider {
   readonly name = "openai";
-  private client: OpenAI;
+  private injected?: OpenAI;
 
   constructor(client?: OpenAI) {
+    this.injected = client;
+  }
+
+  /**
+   * Created on first use: the OpenAI SDK throws without credentials, and a missing platform key
+   * must fail the AI request, not server startup (sites can still use their own provider and key).
+   */
+  private get client(): OpenAI {
     // Resolves OPENAI_API_KEY (and OPENAI_BASE_URL / OPENAI_ORG_ID) from the environment.
-    this.client = client ?? new OpenAI();
+    return (this.injected ??= new OpenAI());
   }
 
   async writeArticle(req: ArticleRequest) {

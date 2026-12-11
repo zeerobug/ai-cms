@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLoaderData, useRevalidator, type LoaderFunctionArgs } from "react-router";
-import type { CalendarData, CalendarEntryInput, CalendarEntryItem, CalendarInput, CalendarItem } from "../../../src/web/admin-types";
+import type { CalendarData, CalendarEntryInput, CalendarEntryItem, CalendarInput, CalendarItem, CalendarRecurrenceInput, CalendarRecurrenceItem } from "../../../src/web/admin-types";
 import { api, load, tapi } from "../api";
 import { checked, field, useAction, useFlash, useTenant } from "../ui";
 
@@ -57,6 +57,7 @@ export function Component() {
         <p style={{ margin: 0 }}>
           Plan a series: give each article a subject and a date. At that time the AI starts writing it, and publishes it a minute or so later.
           You get an email for each published article and one when the whole series is published.
+          A recurring prompt is written again every few days, each time on a subject the site hasn't covered yet.
         </p>
       </div>
       {data.warning && <div className="flash warn">{data.warning}</div>}
@@ -172,6 +173,9 @@ function Series({ c }: { c: CalendarItem }) {
         </table>
       )}
       <EntryForm calendarId={c.id} />
+      <h3>Recurring prompts</h3>
+      {c.recurrences.map((r) => <Recurrence key={r.id} r={r} />)}
+      <RecurrenceForm calendarId={c.id} />
     </section>
   );
 }
@@ -192,6 +196,7 @@ function Entry({ e }: { e: CalendarEntryItem }) {
       <td className="muted">{toDate(e.publishAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
       <td>
         {e.subject}
+        {e.recurring && <span className="muted"> (recurring)</span>}
         {e.articleId && <div className="muted">→ <Link to={`/${tenant.slug}/articles/${e.articleId}`}>{e.articleTitle}</Link></div>}
         {e.error && <div className="muted">{e.error}</div>}
         {e.emailError && <div className="muted">Email failed: {e.emailError}</div>}
@@ -247,6 +252,72 @@ function EntryForm({ calendarId, entry, done }: { calendarId?: number; entry?: C
       <p className="actions">
         <button className="sm" disabled={busy}>{entry ? "Save" : "+ Add article"}</button>
         {entry && <button type="button" className="sm sec" onClick={done}>Cancel</button>}
+      </p>
+    </form>
+  );
+}
+
+function Recurrence({ r }: { r: CalendarRecurrenceItem }) {
+  const [busy, save] = useSave();
+  const [editing, setEditing] = useState(false);
+  if (editing) return <RecurrenceForm recurrence={r} done={() => setEditing(false)} />;
+  const stop = () => {
+    if (confirm("Stop repeating this prompt? Articles already written are kept.")) save(`/recurrences/${r.id}`, "DELETE", {}, "Recurring prompt removed.");
+  };
+  return (
+    <div className="panel flex items-center justify-between gap-2">
+      <div className="min-w-0">
+        <div>{r.prompt}</div>
+        <div className="muted">
+          Every {r.everyDays === 1 ? "day" : `${r.everyDays} days`} · next {toDate(r.nextAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+        </div>
+      </div>
+      <div className="flex gap-1">
+        <button className="sm sec" onClick={() => setEditing(true)}>Edit</button>
+        <button className="sm sec" disabled={busy} onClick={stop}>Stop</button>
+      </div>
+    </div>
+  );
+}
+
+/** Adds a recurring prompt to a series, or changes one. */
+function RecurrenceForm({ calendarId, recurrence: r, done }: { calendarId?: number; recurrence?: CalendarRecurrenceItem; done?: () => void }) {
+  const [busy, save] = useSave();
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const when = new Date(field(fd, "nextAt"));
+    const body: CalendarRecurrenceInput = {
+      prompt: field(fd, "prompt"),
+      instructions: field(fd, "instructions"),
+      everyDays: Number(field(fd, "everyDays")),
+      nextAt: Number.isNaN(when.getTime()) ? "" : when.toISOString(),
+    };
+    save(r ? `/recurrences/${r.id}` : `/${calendarId}/recurrences`, r ? "PUT" : "POST", body, r ? "Recurring prompt saved." : "Recurring prompt added.", () => {
+      if (!r) form.reset();
+      done?.();
+    });
+  };
+  return (
+    <form onSubmit={submit} className="panel">
+      <label>Prompt</label>
+      <input name="prompt" required minLength={3} maxLength={500} defaultValue={r?.prompt} placeholder="Create an original recipe using spices" />
+      <div className="row">
+        <div>
+          <label>Repeat every (days)</label>
+          <input type="number" name="everyDays" required min={1} max={365} defaultValue={r?.everyDays ?? 7} />
+        </div>
+        <div>
+          <label>{r ? "Next article" : "First article"}</label>
+          <input type="datetime-local" name="nextAt" required defaultValue={r ? inputValue(toDate(r.nextAt)) : ""} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+        </div>
+      </div>
+      <label>Instructions <span className="muted">(optional)</span></label>
+      <input name="instructions" maxLength={4000} defaultValue={r?.instructions} placeholder="Angle, points to cover, tags to use…" />
+      <p className="actions">
+        <button className="sm" disabled={busy}>{r ? "Save" : "+ Add recurring prompt"}</button>
+        {r && <button type="button" className="sm sec" onClick={done}>Cancel</button>}
       </p>
     </form>
   );

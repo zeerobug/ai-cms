@@ -91,6 +91,7 @@ On the **Calendar** tab, editors and owners plan a series: each article gets a s
 
 - Email needs `SMTP_URL` (e.g. `smtps://user%40example.com:password@smtp.example.com:465`); `MAIL_FROM` sets the sender (default: the SMTP user). Without `SMTP_URL`, articles are still published, and the emails are sent once SMTP is configured. A failed email is retried with growing delays, up to 10 attempts.
 - The server checks every 30 seconds, so it must be running. Entries missed while it was down are written one after another when it starts.
+- **Recurring prompts:** a series can also hold prompts that run every N days (for example "an original article about spices" every 3 days and "a recipe" every 7). The AI keeps a memory of what the site has covered and picks a new subject each time; a repeated one is retried once, then marked as failed. Missed dates (server down) are skipped, and a series with recurring prompts never sends the "finished" email.
 - A failed article (AI off, monthly limit, provider error) stays in the calendar until you retry or remove it. The series isn't finished until then.
 
 ### Roles

@@ -395,6 +395,8 @@ export interface CalendarEntryItem {
   state: CalendarEntryState;
   articleId: number | null;
   articleTitle: string | null;
+  /** Added by a recurring prompt. */
+  recurring: boolean;
   error: string | null;
   /** The "published" email: when it was sent, or why it hasn't been. */
   emailedAt: string | null;
@@ -410,6 +412,17 @@ export interface CalendarItem {
   finishedAt: string | null;
   emailError: string | null;
   entries: CalendarEntryItem[];
+  recurrences: CalendarRecurrenceItem[];
+}
+
+/** A prompt that is written again every `everyDays` days, each time on a new subject. */
+export interface CalendarRecurrenceItem {
+  id: number;
+  prompt: string;
+  instructions: string;
+  everyDays: number;
+  /** UTC, 'YYYY-MM-DD HH:MM:SS'. */
+  nextAt: string;
 }
 
 export interface CalendarData {
@@ -432,4 +445,12 @@ export interface CalendarEntryInput {
   instructions: string;
   /** ISO 8601 with a time zone. */
   publishAt: string;
+}
+
+export interface CalendarRecurrenceInput {
+  prompt: string;
+  instructions: string;
+  everyDays: number;
+  /** Date of the next article, ISO 8601 with a time zone. */
+  nextAt: string;
 }

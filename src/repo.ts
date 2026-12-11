@@ -159,6 +159,8 @@ export interface CalendarEntryRow {
   instructions: string;
   /** UTC, 'YYYY-MM-DD HH:MM:SS' (like every timestamp here). */
   publish_at: string;
+  /** 1 when a recurring prompt created it. */
+  recurring: number;
   status: "scheduled" | "writing" | "written" | "failed";
   job_id: number | null;
   article_id: number | null;
@@ -169,6 +171,23 @@ export interface CalendarEntryRow {
   mail_retry_at: string | null;
   mail_error: string | null;
   created_at: string;
+}
+
+export interface CalendarRecurrenceRow {
+  id: number;
+  tenant_id: number;
+  calendar_id: number;
+  prompt: string;
+  instructions: string;
+  every_days: number;
+  next_at: string;
+  created_at: string;
+}
+
+/** Something the site has already written about (`subject` is '' for articles a person wrote). */
+export interface CoveredSubject {
+  subject: string;
+  title: string;
 }
 
 /** Cover image of an article. */
@@ -789,6 +808,106 @@ export class Repo {
   calendarEntry(tenantId: number, id: number) {
     return one<CalendarEntryRow>(this.db, "SELECT * FROM calendar_entries WHERE tenant_id = ? AND id = ?", tenantId, id);
   }
+  // ---- AI memory -------------------------------------------------------------
+
+  remember(tenantId: number, m: { articleId: number; subject: string; title: string }) {
+    run(this.db, "INSERT INTO ai_memory (tenant_id, article_id, subject, title) VALUES (?, ?, ?, ?)", tenantId, m.articleId, m.subject, m.title);
+  }
+  /** Newest first: what the AI remembers writing, plus every other article on the site (any status). */
+  coveredSubjects(tenantId: number, limit = 500) {
+    return all<CoveredSubject>(
+      this.db,
+      `SELECT subject, title FROM (
+         SELECT subject, title, created_at FROM ai_memory WHERE tenant_id = ?
+         UNION ALL
+         SELECT '', title, created_at FROM articles a WHERE a.tenant_id = ?
+           AND NOT EXISTS (SELECT 1 FROM ai_memory m WHERE m.article_id = a.id)
+       ) ORDER BY created_at DESC LIMIT ?`,
+      tenantId,
+      tenantId,
+      limit,
+    );
+  }
+
+  // ---- recurring prompts -----------------------------------------------------
+
+  calendarRecurrences(tenantId: number, calendarId: number) {
+    return all<CalendarRecurrenceRow>(
+      this.db,
+      "SELECT * FROM calendar_recurrences WHERE tenant_id = ? AND calendar_id = ? ORDER BY id",
+      tenantId,
+      calendarId,
+    );
+  }
+  calendarRecurrence(tenantId: number, id: number) {
+    return one<CalendarRecurrenceRow>(this.db, "SELECT * FROM calendar_recurrences WHERE tenant_id = ? AND id = ?", tenantId, id);
+  }
+  /** Like adding an entry, this reopens a finished series. */
+  createCalendarRecurrence(tenantId: number, calendarId: number, r: { prompt: string; instructions: string; everyDays: number; nextAt: string }) {
+    const res = run(
+      this.db,
+      `INSERT INTO calendar_recurrences (tenant_id, calendar_id, prompt, instructions, every_days, next_at)
+       SELECT tenant_id, id, ?, ?, ?, ? FROM calendars WHERE tenant_id = ? AND id = ?`,
+      r.prompt,
+      r.instructions,
+      r.everyDays,
+      r.nextAt,
+      tenantId,
+      calendarId,
+    );
+    this.reopenCalendar(tenantId, calendarId);
+    return Number(res.lastInsertRowid);
+  }
+  updateCalendarRecurrence(tenantId: number, id: number, r: { prompt: string; instructions: string; everyDays: number; nextAt: string }) {
+    run(
+      this.db,
+      "UPDATE calendar_recurrences SET prompt = ?, instructions = ?, every_days = ?, next_at = ? WHERE tenant_id = ? AND id = ?",
+      r.prompt,
+      r.instructions,
+      r.everyDays,
+      r.nextAt,
+      tenantId,
+      id,
+    );
+  }
+  deleteCalendarRecurrence(tenantId: number, id: number) {
+    run(this.db, "DELETE FROM calendar_recurrences WHERE tenant_id = ? AND id = ?", tenantId, id);
+  }
+  dueCalendarRecurrences() {
+    return all<CalendarRecurrenceRow>(this.db, "SELECT * FROM calendar_recurrences WHERE next_at <= datetime('now') ORDER BY next_at, id");
+  }
+  /**
+   * Creates the due entry and moves the prompt to its next date in the future, in one transaction.
+   * Dates missed while the server was down are skipped, so they don't all get written at once.
+   */
+  spawnCalendarEntry(r: CalendarRecurrenceRow) {
+    this.db.exec("BEGIN");
+    try {
+      const id = this.createCalendarEntry(r.tenant_id, r.calendar_id, { subject: r.prompt, instructions: r.instructions, publishAt: r.next_at });
+      run(this.db, "UPDATE calendar_entries SET recurring = 1 WHERE tenant_id = ? AND id = ?", r.tenant_id, id);
+      run(
+        this.db,
+        `UPDATE calendar_recurrences SET next_at = datetime(next_at,
+           '+' || (every_days * (CAST((julianday('now') - julianday(next_at)) / every_days AS INTEGER) + 1)) || ' days')
+         WHERE tenant_id = ? AND id = ?`,
+        r.tenant_id,
+        r.id,
+      );
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+  private reopenCalendar(tenantId: number, id: number) {
+    run(
+      this.db,
+      "UPDATE calendars SET notified_at = NULL, mail_attempts = 0, mail_retry_at = NULL, mail_error = NULL WHERE tenant_id = ? AND id = ?",
+      tenantId,
+      id,
+    );
+  }
+
   /** Adding to a finished series reopens it, so it is announced again when it next finishes. */
   createCalendarEntry(tenantId: number, calendarId: number, e: { subject: string; instructions: string; publishAt: string }) {
     const r = run(
@@ -801,12 +920,7 @@ export class Repo {
       tenantId,
       calendarId,
     );
-    run(
-      this.db,
-      "UPDATE calendars SET notified_at = NULL, mail_attempts = 0, mail_retry_at = NULL, mail_error = NULL WHERE tenant_id = ? AND id = ?",
-      tenantId,
-      calendarId,
-    );
+    this.reopenCalendar(tenantId, calendarId);
     return Number(r.lastInsertRowid);
   }
   /** Changes a scheduled or failed entry and (re)schedules it. */
@@ -893,6 +1007,7 @@ export class Repo {
       `SELECT c.* FROM calendars c WHERE c.notified_at IS NULL AND c.mail_attempts < ?
          AND (c.mail_retry_at IS NULL OR c.mail_retry_at <= datetime('now'))
          AND EXISTS (SELECT 1 FROM calendar_entries e WHERE e.calendar_id = c.id)
+         AND NOT EXISTS (SELECT 1 FROM calendar_recurrences r WHERE r.calendar_id = c.id)
          AND NOT EXISTS (SELECT 1 FROM calendar_entries e WHERE e.calendar_id = c.id
            AND (e.published_at IS NULL OR (e.notified_at IS NULL AND e.mail_attempts < ?)))`,
       maxAttempts,

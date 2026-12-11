@@ -11,6 +11,7 @@ import { describePalette, parsePalette, type Palette } from "../themes/palette.j
 import { normalizeTheme } from "../themes/spec.js";
 import { decryptSecret } from "../util/secrets.js";
 import { AnthropicProvider } from "./anthropic.js";
+import { findRepeat } from "./memory.js";
 import { MockProvider } from "./mock.js";
 import { OpenAIProvider } from "./openai.js";
 import { articleImagePrompt, heroImagePrompt } from "./prompts.js";
@@ -33,6 +34,8 @@ export const ArticleJobInput = z.object({
   designLook: z.union([z.boolean(), z.string().max(1000)]).optional().default(false),
   /** Also generate a cover image (needs an image-capable provider; skipped with a note otherwise). */
   coverImage: z.boolean().optional().default(false),
+  /** For prompts that are run again and again: write about something the site hasn't covered. */
+  newSubject: z.boolean().optional().default(false),
 });
 export type ArticleJobInput = z.input<typeof ArticleJobInput>;
 
@@ -330,7 +333,9 @@ export class AiService {
     const usage: Usage[] = [];
     const existing = this.repo.articles(t.id, { status: "published", limit: 30 }).map((a) => a.title);
 
-    const draft = await provider.writeArticle({
+    const covered = input.newSubject ? this.repo.coveredSubjects(t.id) : undefined;
+
+    const write = () => provider.writeArticle({
       topic: input.topic,
       instructions: input.instructions,
       tone: input.tone || s.articles.defaultTone,
@@ -339,10 +344,23 @@ export class AiService {
       brandVoice: s.articles.brandVoice,
       site: { name: t.name, tagline: t.tagline },
       existingTitles: existing,
+      covered,
       model: s.model,
       effort: s.effort,
     });
+    let draft = await write();
     usage.push(draft.usage);
+    if (covered) {
+      let repeat = findRepeat(draft.value, covered);
+      if (repeat) {
+        // One more try, with the rejected subject at the top of the memory.
+        covered.unshift({ subject: draft.value.subject, title: draft.value.title });
+        draft = await write();
+        usage.push(draft.usage);
+        repeat = findRepeat(draft.value, covered);
+        if (repeat) throw new Error(`The AI kept repeating a subject already covered (“${repeat.title}”). Widen the prompt, then retry.`);
+      }
+    }
 
     let themeId: number | null = null;
     if (input.designLook) {
@@ -389,6 +407,7 @@ export class AiService {
       authorId: actor.userId,
       image,
     });
+    this.repo.remember(t.id, { articleId, subject: draft.value.subject ?? "", title: draft.value.title });
     const slug = this.repo.article(t.id, articleId)!.slug;
     return { result: { articleId, slug, status, themeId, imageUrl: image?.url ?? null, message: decision.reason + imageNote }, usage };
   }
