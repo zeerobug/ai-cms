@@ -5,6 +5,7 @@ import type OpenAI from "openai";
 import { AnthropicProvider } from "../src/ai/anthropic.js";
 import { OpenAIProvider } from "../src/ai/openai.js";
 import { AiRefusalError } from "../src/ai/provider.js";
+import { articleSystemPrompt, articleUserPrompt, languageNotes, parseAvoidPhrases, writingLanguage } from "../src/ai/prompts.js";
 import { blocksToMarkdown, markdownToBlocks, renderBlocks, renderInline } from "../src/content/blocks.js";
 import { aiArticlePublishDecision, aiThemeApplyDecision, TenantSettingsSchema } from "../src/tenancy.js";
 import { renderArticle, renderHome, renderRobots, renderSitemap, type ArticleView } from "../src/themes/render.js";
@@ -148,6 +149,56 @@ test("AnthropicProvider sends structured-output request with fallbacks", async (
   assert.equal(p.output_config.effort, "medium");
   assert.equal(p.output_config.format.type, "json_schema");
   assert.ok(p.messages[0].content.includes("Be concise.") && p.messages[0].content.includes("Old post"));
+  assert.equal(p.system[0].text, articleSystemPrompt("natural"));
+});
+
+test("article prompts: natural style by default, standard on request, both byte-stable", () => {
+  assert.equal(TenantSettingsSchema.parse({}).ai.articles.writingStyle, "natural");
+  assert.equal(TenantSettingsSchema.parse({}).ai.articles.avoidPhrases, "");
+  assert.equal(TenantSettingsSchema.safeParse({ ai: { articles: { writingStyle: "robotic" } } }).success, false);
+  const natural = articleSystemPrompt();
+  assert.equal(articleSystemPrompt("natural"), natural);
+  assert.ok(natural.includes("Vary sentence length") && natural.includes("em dash") && natural.includes("delve"));
+  assert.ok(!natural.includes("concluding section"), "natural style must not ask for a recap conclusion");
+  const standard = articleSystemPrompt("standard");
+  assert.notEqual(standard, natural);
+  assert.ok(standard.includes("concluding section"));
+  // Shared rules are in both; nothing request-specific leaks into the cached system prompt.
+  for (const p of [natural, standard]) {
+    assert.ok(p.includes("Do not invent statistics") && p.includes("seoTitle"));
+    assert.ok(!/\d{4}-\d{2}-\d{2}/.test(p));
+  }
+});
+
+test("article prompts: language notes for English, French and other languages", () => {
+  assert.equal(writingLanguage("English"), "en");
+  assert.equal(writingLanguage("en-GB"), "en");
+  for (const fr of ["French", "Français", "francais", "fr", "fr-CA", "French (Canada)"]) assert.equal(writingLanguage(fr), "fr", fr);
+  assert.equal(writingLanguage("Frisian"), "other");
+  assert.equal(writingLanguage("Deutsch"), "other");
+
+  const fr = languageNotes("Français");
+  assert.ok(fr.includes("dans un monde en constante évolution") && fr.includes("en conclusion") && fr.includes("« »"));
+  const en = languageNotes("English");
+  assert.ok(en.includes("in today's fast-paced world") && !en.includes("constante"));
+  const de = languageNotes("Deutsch");
+  assert.ok(de.includes("Deutsch") && de.includes("stock phrases"));
+  assert.equal(languageNotes("Deutsch", "standard"), "");
+
+  const user = articleUserPrompt({ ...articleReq, language: "French", avoidPhrases: ["sans plus attendre", "cutting-edge"] });
+  assert.ok(user.includes("Language notes (French)"));
+  assert.ok(user.includes('"sans plus attendre", "cutting-edge"'));
+  assert.ok(!articleUserPrompt(articleReq).includes("never uses these words"));
+});
+
+test("parseAvoidPhrases splits, trims and dedupes the site's list", () => {
+  assert.deepEqual(parseAvoidPhrases("- cutting-edge\n« sans plus attendre »\n\nCutting-edge; synergy, world-class"), [
+    "cutting-edge",
+    "sans plus attendre",
+    "synergy",
+    "world-class",
+  ]);
+  assert.deepEqual(parseAvoidPhrases(""), []);
 });
 
 test("AnthropicProvider surfaces refusals", async () => {

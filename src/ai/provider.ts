@@ -3,6 +3,7 @@ import { BlocksSchema } from "../content/blocks.js";
 import type { ImageAspect } from "../content/media.js";
 import type { Palette } from "../themes/palette.js";
 import type { AiTheme, ThemeSpec } from "../themes/spec.js";
+import type { WritingStyle } from "../tenancy.js";
 
 export const ArticleDraftSchema = z.object({
   title: z.string(),
@@ -26,6 +27,10 @@ export interface ArticleRequest {
   length: ArticleLength;
   language: string;
   brandVoice: string;
+  /** "natural" (default) or "standard"; see `ai/prompts.ts`. */
+  style?: WritingStyle;
+  /** Extra words/phrases the site never wants in its articles. */
+  avoidPhrases?: string[];
   site: { name: string; tagline: string };
   existingTitles: string[];
   /** Set for recurring prompts: what the site already covered. The article must be about something else. */
