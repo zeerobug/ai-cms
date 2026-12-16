@@ -12,7 +12,7 @@ Each site (tenant) can:
 
 ```bash
 npm install
-npm run seed      # demo sites "demo" (AI may auto-publish) and "acme" (AI output needs review)
+npm run seed      # demo sites "demo" (AI may auto-publish), "acme" (AI output needs review) and "showcase" (a finished coffee-roaster site for prospects)
 npm run dev       # http://localhost:3000/admin  — admin@example.com / password123
 npm run build     # build the React admin for production (then `npm start`)
 ```
