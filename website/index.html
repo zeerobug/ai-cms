@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI CMS</title>
-<meta name="claude:search" content="Marketing website for AI CMS, a content management system that writes, designs, optimises and shares a business blog with AI. Visitors read the features, see a demo coffee roaster site, compare three monthly plans with a monthly or yearly switch, and read the FAQ. Light page with sea-blue bands, dark ink type and magenta buttons, like a SaaS landing page with a pricing table.">
+<meta name="claude:search" content="Marketing website for AI CMS, a content management system that writes, designs, optimises and shares a business blog with AI. Visitors read the features, see the condimens.com spice magazine built with it, compare three monthly plans with a monthly or yearly switch, and read the FAQ. Light page with sea-blue bands, dark ink type and magenta buttons, like a SaaS landing page with a pricing table.">
 <meta name="description" content="A business blog that writes, designs, optimises and shares itself, from €99 a month, with a person always in control of what goes live.">
 <meta property="og:title" content="AI CMS: your business blog, written for you">
 <meta property="og:description" content="AI articles, AI design, SEO and social posting in one subscription, from €99 a month.">
@@ -99,6 +99,18 @@ header .btn{min-height:44px;padding:.36em 18px 0}
 .demo .wrap{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(32px,5vw,72px);align-items:center}
 .demo .browser{transform:rotate(1deg)}
 .demo ul{padding-left:20px;color:var(--soft)}.demo li{margin-bottom:6px}
+.site{background:light-dark(#fffaf3,#1d1712)}
+.sh{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 24px;border-bottom:1px solid light-dark(#efe3d3,#3a2e22)}
+.sh b{font-size:20px}.sh nav{word-spacing:14px;color:var(--soft);font-size:14px}
+.sx{padding:clamp(26px,4vw,44px) 24px;background:linear-gradient(120deg,#8a2f12,#c8611c 55%,#e4a52a);color:#fff8ec}
+.sx strong{display:block;font-size:clamp(24px,2.8vw,34px);line-height:1.1;margin-bottom:8px}
+.sl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:20px 24px 24px}
+.sl a{display:block;text-decoration:none;background:var(--card);border:1px solid light-dark(#efe3d3,#3a2e22);border-radius:10px;padding:12px 14px;font-weight:600;font-size:15px;line-height:1.3}
+.sl small{display:block;font-weight:400;color:var(--soft);margin-top:6px;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px;margin:6px 0 18px}
+.stats b{display:block;font-size:44px;font-weight:800;line-height:1;color:var(--mag)}
+.stats span{font-size:15px;color:var(--soft)}
+@media(max-width:560px){.sl{grid-template-columns:minmax(0,1fr)}.sh nav{display:none}}
 @media(max-width:900px){.demo .wrap{grid-template-columns:minmax(0,1fr)}.demo .browser{transform:none}}
 
 /* compare bars */
@@ -252,20 +264,25 @@ footer nav{display:flex;flex-wrap:wrap;gap:20px}footer a{text-decoration:none}fo
 
 <section class="band demo" id="demo">
   <div class="wrap">
-    <div class="browser">
-      <div class="bar"><i></i><i></i><i></i><span>grain-and-ember.coffee/why-your-pour-over-tastes-sour</span></div>
-      <img src="img/demo-article.jpg" width="1200" height="703" alt="An article page on the Grain &amp; Ember Roasters demo site, titled Why your pour-over tastes sour" loading="lazy">
+    <div class="browser site" aria-label="Outline of the condimens.com home page">
+      <div class="bar"><i></i><i></i><i></i><span>condimens.com</span></div>
+      <div class="sh"><b>Condimens</b><nav>Home Spices Blends Recipes Guides</nav></div>
+      <div class="sx"><strong>Stories and facts about Spices</strong><span>Your spice rack, unpacked</span></div>
+      <div class="sl" id="cdm"></div>
     </div>
     <div>
       <h2>See a real site built with it</h2>
-      <p class="lead">Grain &amp; Ember Roasters is our demo: a small Lyon coffee roaster set up on the Growth plan.</p>
+      <p class="lead">Condimens.com is a spice magazine for curious cooks, and it runs on AI CMS.</p>
+      <div class="stats">
+        <div><b>21</b><span>articles since 25 September</span></div>
+        <div><b>11</b><span>published in the first 16 days of December</span></div>
+      </div>
       <ul>
-        <li>The look was designed by AI from a one-line brief, inside the shared template system.</li>
-        <li>Four published articles, each with a search title, description, tags and alt text.</li>
-        <li>A brand voice, a publication calendar and Growth plan limits.</li>
+        <li>Spice stories, food science, guides, blends and recipes, from cinnamon to saffron.</li>
+        <li>A new article almost every day this month.</li>
+        <li>Every page served by the shared template system, with SEO tags and a sitemap.</li>
       </ul>
-      <p>In a demo call we ask the AI for a new article live, approve it from the review queue, then redesign the whole site from one sentence.</p>
-      <a class="btn s" href="/admin/signup">Book your own demo</a>
+      <a class="btn s" href="https://condimens.com">Visit condimens.com</a>
     </div>
   </div>
 </section>
@@ -399,6 +416,13 @@ const FEATURES = [
 /* --------------------------------------------------------------------------------------------------------- */
 
 const $ = id => document.getElementById(id);
+const CONDIMENS = [
+  ["Mustard Seeds: The Tiny Pop That Wakes Up Winter Food", "Dec 16, 2026"],
+  ["How to Use Allspice Without Turning Dinner Into Gingerbread", "Dec 15, 2026"],
+  ["Quatre Épices: The French Spice Blend Hiding in the Butcher's Drawer", "Dec 14, 2026"],
+  ["Bay Leaves in Cooking: The Soup Leaf That Actually Does Something", "Dec 13, 2026"],
+];
+$("cdm").innerHTML = CONDIMENS.map(([t, d]) => `<a href="https://condimens.com">${t}<small>${d}</small></a>`).join("");
 const eur = n => "€" + n.toLocaleString("en-US");
 
 $("feat").innerHTML = FEATURES.map(([t, d, p]) =>
