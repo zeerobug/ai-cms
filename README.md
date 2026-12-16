@@ -86,6 +86,9 @@ The **Social** tab shares published articles on LinkedIn, X and Facebook. Owners
 - Posts link to the article under the **Site URL** you set, else the static site, the custom domain or the `BASE_DOMAIN` subdomain. Without a public address nothing is posted.
 - The default text is the title, plus hashtags from the article's tags on X, and the summary on LinkedIn and Facebook. The link is attached as a link card.
 
+### Article webhook (n8n, Facebook Pages)
+Set `ARTICLE_WEBHOOK_URL` and the server POSTs a JSON `article.published` event (site, title, excerpt, URL, cover image, tags) to it about 15 seconds after each article is published, on every site. It fires once per article, only for articles published after the URL was set, and isn't retried on failure. `ARTICLE_WEBHOOK_SECRET` adds an HMAC-SHA256 signature header. [docs/n8n-facebook.md](docs/n8n-facebook.md) has the payload and the steps to post each article to a Facebook Page from an n8n workflow.
+
 ### Publication calendar
 On the **Calendar** tab, editors and owners plan a series: each article gets a subject, a date and time, and optional instructions. At that time the AI starts writing it and, if the site's AI policy lets the series' creator publish directly, publishes it. Otherwise it waits in review. The address set on the series gets an email when each article is published and another when all of them are.
 

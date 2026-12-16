@@ -121,6 +121,17 @@ export interface DeployRow {
 }
 
 /** One attempt to share an article on a social network. */
+export interface WebhookDeliveryRow {
+  id: number;
+  tenant_id: number;
+  article_id: number;
+  url: string;
+  status: "sending" | "sent" | "failed";
+  http_status: number | null;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
 export interface SocialPostRow {
   id: number;
   tenant_id: number;
@@ -1136,6 +1147,44 @@ export class Repo {
       network,
       limit,
     );
+  }
+
+  // ---- outgoing webhook ------------------------------------------------------
+
+  /** When `url` was first configured as the article webhook (recorded on first call). */
+  webhookSince(url: string): string {
+    run(this.db, "INSERT OR IGNORE INTO webhook_endpoints (url) VALUES (?)", url);
+    return one<{ since: string }>(this.db, "SELECT since FROM webhook_endpoints WHERE url = ?", url)!.since;
+  }
+  /** Published articles (since `since`) that have no delivery to `url` yet, oldest first. */
+  articlesForWebhook(tenantId: number, url: string, since: string, limit = 10) {
+    return all<ArticleRow>(
+      this.db,
+      `SELECT * FROM articles a WHERE a.tenant_id = ? AND a.status = 'published' AND a.published_at >= ?
+         AND NOT EXISTS (SELECT 1 FROM webhook_deliveries d WHERE d.tenant_id = a.tenant_id AND d.article_id = a.id AND d.url = ?)
+       ORDER BY a.published_at, a.id LIMIT ?`,
+      tenantId,
+      since,
+      url,
+      limit,
+    );
+  }
+  createWebhookDelivery(tenantId: number, articleId: number, url: string) {
+    return Number(run(this.db, "INSERT INTO webhook_deliveries (tenant_id, article_id, url) VALUES (?, ?, ?)", tenantId, articleId, url).lastInsertRowid);
+  }
+  finishWebhookDelivery(tenantId: number, id: number, p: { status: "sent" | "failed"; httpStatus?: number | null; error?: string | null }) {
+    run(
+      this.db,
+      "UPDATE webhook_deliveries SET status = ?, http_status = ?, error = ?, finished_at = datetime('now') WHERE tenant_id = ? AND id = ?",
+      p.status,
+      p.httpStatus ?? null,
+      p.error ?? null,
+      tenantId,
+      id,
+    );
+  }
+  webhookDeliveries(tenantId: number) {
+    return all<WebhookDeliveryRow>(this.db, "SELECT * FROM webhook_deliveries WHERE tenant_id = ? ORDER BY id", tenantId);
   }
 }
 
