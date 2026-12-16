@@ -9,6 +9,7 @@ import { openDb, type DB } from "./db.js";
 import { PublishService, type NetlifyFactory } from "./publish/service.js";
 import { httpPoster, type SocialPoster } from "./social/networks.js";
 import { SocialService } from "./social/service.js";
+import { WebhookService, type WebhookOptions } from "./webhook/service.js";
 import { Repo } from "./repo.js";
 import { adminApiRouter } from "./web/admin-api.js";
 import { adminPreviewRouter } from "./web/admin-previews.js";
@@ -23,11 +24,13 @@ import { hostTenant, pathTenant, siteRouter } from "./web/site.js";
  * @param opts.publishDebounceMs delay before an automatic static deploy after a change (default 10 s).
  * @param opts.socialPoster publishes posts to LinkedIn / X / Facebook (fakes in tests).
  * @param opts.socialDebounceMs delay before automatic social posts after a change (default 15 s).
+ * @param opts.webhook outgoing "article published" webhook (default: ARTICLE_WEBHOOK_URL / _SECRET);
+ *                     tests pass a fake `fetch` and a short `debounceMs`.
  * @param opts.mailer sends calendar emails (fakes in tests; null = no email). Defaults to SMTP_URL.
  * The calendar scheduler only runs once `calendar.start()` is called (server.ts does).
  */
 export function createApp(
-  opts: { db?: DB; provider?: AIProvider; providerFactory?: ProviderFactory; adminUi?: RequestHandler; netlify?: NetlifyFactory; publishDebounceMs?: number; socialPoster?: SocialPoster; socialDebounceMs?: number; mailer?: Mailer | null } = {},
+  opts: { db?: DB; provider?: AIProvider; providerFactory?: ProviderFactory; adminUi?: RequestHandler; netlify?: NetlifyFactory; publishDebounceMs?: number; socialPoster?: SocialPoster; socialDebounceMs?: number; webhook?: Partial<Omit<WebhookOptions, "siteRoot" | "settle">>; mailer?: Mailer | null } = {},
 ) {
   const db = opts.db ?? openDb();
   const repo = new Repo(db);
@@ -44,6 +47,17 @@ export function createApp(
     },
   });
   repo.onSiteChange((tenantId) => social.schedule(tenantId));
+  // Outgoing webhook (e.g. n8n → Facebook Page): same site URL and deploy wait as social posts.
+  const webhook = new WebhookService(repo, {
+    url: config.articleWebhookUrl,
+    secret: config.articleWebhookSecret,
+    ...opts.webhook,
+    siteRoot: (t) => social.siteRoot(t),
+    settle: async (tenantId) => {
+      for (let i = 0; i < 300 && publish.isBusy(tenantId); i++) await new Promise((r) => setTimeout(r, 1000));
+    },
+  });
+  repo.onSiteChange((tenantId) => webhook.schedule(tenantId));
   const calendar = new CalendarService(repo, ai, {
     mailer: opts.mailer !== undefined ? opts.mailer : config.smtpUrl ? smtpMailer(config.smtpUrl, config.mailFrom) : null,
     articleUrl: (t, a) => social.articleUrl(t, a),
@@ -75,5 +89,5 @@ export function createApp(
   // The platform host itself (admin, /s/ paths): keep crawlers out of the admin.
   app.get("/robots.txt", (_req, res) => void res.type("text/plain").send("User-agent: *\nDisallow: /admin\n"));
 
-  return { app, repo, ai, publish, social, calendar, db };
+  return { app, repo, ai, publish, social, webhook, calendar, db };
 }

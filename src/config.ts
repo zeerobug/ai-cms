@@ -55,5 +55,12 @@ export const config = {
   smtpUrl: process.env.SMTP_URL ?? "",
   /** Sender of notification emails, e.g. "AICMS <cms@example.com>". */
   mailFrom: process.env.MAIL_FROM ?? "",
+  /**
+   * Outgoing "article published" webhook ('' = off), e.g. an n8n Webhook node URL that posts to a
+   * Facebook Page. One URL for the whole platform: the payload names the site.
+   */
+  articleWebhookUrl: process.env.ARTICLE_WEBHOOK_URL ?? "",
+  /** Optional shared secret: when set, each webhook request carries an HMAC-SHA256 signature of its body. */
+  articleWebhookSecret: process.env.ARTICLE_WEBHOOK_SECRET ?? "",
   secureCookies: process.env.NODE_ENV === "production",
 };

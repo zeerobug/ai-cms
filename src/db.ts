@@ -149,6 +149,25 @@ CREATE TABLE IF NOT EXISTS social_posts (
 );
 
 -- Publication calendars: a series of subjects the AI writes about on set dates.
+-- Outgoing "article published" webhook: when each URL was first configured (older articles are never sent).
+CREATE TABLE IF NOT EXISTS webhook_endpoints (
+  url TEXT PRIMARY KEY,
+  since TEXT NOT NULL DEFAULT (datetime('now'))
+);
+-- One row per article and webhook URL, created before the request so an article is never sent twice.
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'sending' CHECK (status IN ('sending','sent','failed')),
+  http_status INTEGER,
+  error TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  finished_at TEXT,
+  UNIQUE (tenant_id, article_id, url)
+);
+
 CREATE TABLE IF NOT EXISTS calendars (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -247,6 +266,9 @@ export function openDb(file = config.dbPath): DB {
   ).run();
   db.prepare(
     "UPDATE social_posts SET status='failed', error='Interrupted by server restart', finished_at=datetime('now') WHERE status = 'posting'",
+  ).run();
+  db.prepare(
+    "UPDATE webhook_deliveries SET status='failed', error='Interrupted by server restart', finished_at=datetime('now') WHERE status = 'sending'",
   ).run();
   return db;
 }
