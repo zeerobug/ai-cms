@@ -3,7 +3,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import type { z } from "zod";
 import { config } from "../config.js";
 import { AiThemeSchema } from "../themes/spec.js";
-import { ARTICLE_SYSTEM, articleUserPrompt, SEO_SYSTEM, seoUserPrompt, siteSeoUserPrompt, SOCIAL_SYSTEM, socialUserPrompt, THEME_SYSTEM, themeUserPrompt } from "./prompts.js";
+import { articleSystemPrompt, articleUserPrompt, SEO_SYSTEM, seoUserPrompt, siteSeoUserPrompt, SOCIAL_SYSTEM, socialUserPrompt, THEME_SYSTEM, themeUserPrompt } from "./prompts.js";
 import {
   AiRefusalError,
   ArticleDraftSchema,
@@ -50,7 +50,7 @@ export class OpenAIProvider implements AIProvider {
   }
 
   async writeArticle(req: ArticleRequest) {
-    return this.structured(ARTICLE_SYSTEM, articleUserPrompt(req), ArticleDraftSchema, "article", req.model, req.effort);
+    return this.structured(articleSystemPrompt(req.style), articleUserPrompt(req), ArticleDraftSchema, "article", req.model, req.effort);
   }
 
   async designTheme(req: ThemeRequest) {

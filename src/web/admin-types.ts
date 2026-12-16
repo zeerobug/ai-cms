@@ -216,6 +216,9 @@ export interface AiSettings {
     defaultLength: ArticleLength;
     language: string;
     brandVoice: string;
+    writingStyle: "natural" | "standard";
+    /** One phrase per line. */
+    avoidPhrases: string;
     monthlyLimit: number;
   };
   themes: { autoApply: boolean; minRoleToAutoApply: Role };

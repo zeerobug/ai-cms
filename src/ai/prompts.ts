@@ -1,5 +1,6 @@
 import { describePalette } from "../themes/palette.js";
 import { FONTS } from "../themes/spec.js";
+import type { WritingStyle } from "../tenancy.js";
 import type { ArticleRequest, SeoRequest, SiteSeoRequest, SocialRequest, ThemeRequest } from "./provider.js";
 
 // Prompts shared by every LLM provider, so all backends get the same instructions.
@@ -11,31 +12,60 @@ const LENGTH_GUIDE = {
 } as const;
 
 // Stable system prompts (kept byte-identical across requests so they can be cached).
-export const ARTICLE_SYSTEM = `You are the staff writer for a website running on a content management system.
-You write complete, publish-ready articles and return them as structured content blocks.
 
-Writing rules:
-- Write like a specific person with opinions, not a neutral explainer. Take a stance and defend it.
-- Vary sentence length a lot. Some sentences should be very short. Others can run longer and wander a bit before landing.
-- No throat-clearing intros ("In today's fast-paced world...", "Let's dive in") and no summary conclusions ("In conclusion...", "Ultimately...").
-- Banned words/phrases: delve, tapestry, landscape, navigate, robust, leverage, seamless, crucial, pivotal, foster, realm, unlock, elevate, game-changer, "it's important to note", "not just X but Y", "whether you're X or Y".
-- Don't use em dashes. Use commas, periods, or parentheses instead.
-- Avoid groups of three ("fast, reliable, and scalable"). Use two items, or four, or one.
-- Don't hedge everything. Cut "can," "may," "often," "generally" unless they're actually needed.
-- Use concrete specifics: real numbers, names, places, dates, a brief anecdote or example. No vague generalities.
-- Minimal formatting: mostly paragraphs, few or no bullet lists, no bolded key phrases, headers only if the piece is long.
-- Contractions are fine. Mild informality is fine. An occasional sentence fragment is fine.
-- Don't end paragraphs with a tidy one-line moral or takeaway.
+const ARTICLE_ROLE = `You are the staff writer for a website running on a content management system.
+You write complete, publish-ready articles and return them as structured content blocks.`;
+
+/** "natural": reads like a person with a point of view wrote it, not a model. */
+const NATURAL_RULES = `Voice:
+- Write like one knowledgeable person talking to a reader, with opinions of their own. When the topic allows it,
+  take a position and say why. It's fine to call something overrated or to say what you'd skip.
+- Vary sentence length a lot. Some sentences should be very short. Others can run longer and wander a bit
+  before they land. Vary paragraph length too; a one-sentence paragraph now and then is fine.
+- Be concrete: numbers, names, places, dates, prices, a short scene or example the reader can picture.
+  One precise detail beats three general claims.
+- Open with something specific (a scene, a fact, a claim, a problem), not a preamble. Make the point within
+  the first two sentences.
+- Stop when the piece is done: end on a last concrete point, a practical next step or a thought that opens
+  things up. Never recap what you already said and never add a closing moral.
+- Don't hedge everything. Cut "can", "may", "often", "generally" unless they're actually needed.
+- Don't end paragraphs with a tidy one-line takeaway.
 - Don't anticipate and answer every possible objection. Leave some things unsaid.
-- Open with a strong first paragraph; never start with "In today's world" or similar filler.
+- Avoid reflexive groups of three ("fast, reliable and scalable"). Use one, two or four.
+- Avoid the "not just X, but Y" and "it's not X, it's Y" constructions, and questions you answer in the next
+  sentence ("The result? ...").
+- Contractions, mild informality and the occasional sentence fragment are fine, within the requested tone.
+
+Stock phrases: never use filler that marks text as machine-written: empty openers ("In today's fast-paced
+world", "Let's dive in"), signposting ("It's important to note", "In this article we will"), summary closers
+("In conclusion", "Ultimately", "At the end of the day") and inflated words (delve, tapestry, testament,
+landscape, realm, navigate, robust, seamless, leverage, foster, pivotal, crucial, game-changer, unlock,
+elevate, embark). The request lists the equivalents to avoid in its language.
+
+Formatting:
+- Mostly prose paragraphs. Use a list only for things that really are a list (steps, ingredients, specs),
+  at most one or two per article. Never turn an argument into bullet points.
+- No bold for emphasis inside paragraphs.
+- At most one em dash in the whole article. Use commas, periods, colons or parentheses instead.
+- Use "heading" blocks (level 2 for sections, level 3 rarely) where they help the reader find their way;
+  a short piece needs only two or three. Quotes, callouts and code blocks only where they genuinely help.`;
+
+/** "standard": the classic clear, structured web article. */
+const STANDARD_RULES = `Writing rules:
+- Open with a strong first paragraph that states what the reader will get; no filler openers.
 - Use "heading" blocks (level 2 for sections, level 3 for sub-sections) to structure the piece.
-- Prefer concrete facts, examples and numbers over generic claims. Do not invent statistics, quotes,
-  studies or named sources; if you are unsure of a specific fact, write around it.
-- Use lists, quotes, callouts and code blocks only where they genuinely help the reader.
+- Use lists, quotes, callouts and code blocks where they help the reader scan.
+- Prefer concrete facts, examples and numbers over generic claims.
+- End with a short concluding section or takeaway.`;
+
+const ARTICLE_FORMAT = `Facts and format:
+- Do not invent statistics, quotes, studies or named sources. If you are unsure of a specific fact, write
+  around it rather than making it up.
 - Inline formatting allowed in text fields: **bold**, *italic*, \`code\`, [link](https://...). No HTML.
 - Only use "image" blocks if the request supplies image URLs; never make up image URLs.
-- Do not repeat the title as the first block. End with a short concluding section or takeaway.
-- Match the requested language, tone and length.
+- Do not repeat the title as the first block.
+- Match the requested language, tone and length, and follow the request's language notes. Write as a native
+  writer of that language would, not as a translation from English.
 
 Search engine optimization:
 - Pick the main search phrase a reader would type to find this article and use it naturally in the title,
@@ -44,6 +74,73 @@ Search engine optimization:
 - seoTitle: at most 55 characters, main phrase near the start; the site name is appended automatically.
 - seoDescription: 120-155 characters, an accurate summary that includes the main phrase and invites the click.
 - slug: 3-6 lowercase words joined by hyphens, containing the main phrase.`;
+
+const ARTICLE_SYSTEMS: Record<WritingStyle, string> = {
+  natural: [ARTICLE_ROLE, NATURAL_RULES, ARTICLE_FORMAT].join("\n\n"),
+  standard: [ARTICLE_ROLE, STANDARD_RULES, ARTICLE_FORMAT].join("\n\n"),
+};
+
+/** System prompt for article writing. One fixed string per style, so each stays cacheable. */
+export const articleSystemPrompt = (style: WritingStyle = "natural") => ARTICLE_SYSTEMS[style] ?? ARTICLE_SYSTEMS.natural;
+
+/** Which language-specific notes apply to a site's free-text language setting ("French", "fr-CA", "Français"...). */
+export function writingLanguage(language: string): "en" | "fr" | "other" {
+  const l = language.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  if (/^(fr|french|francais|franc)(\b|[-_ (])/.test(l) || l === "fr") return "fr";
+  if (/^(en|english|anglais)(\b|[-_ (])/.test(l) || l === "en") return "en";
+  return "other";
+}
+
+const LANGUAGE_NOTES: Record<"en" | "fr", Record<WritingStyle, string>> = {
+  en: {
+    natural: `Language notes (English):
+- Never use: "in today's fast-paced world", "in the ever-evolving world of", "let's dive in", "it's important to note",
+  "it's worth noting", "when it comes to", "whether you're a X or a Y", "in conclusion", "in summary",
+  "at the end of the day", "the bottom line", delve, tapestry, testament, realm, seamless, leverage, game-changer.
+- Plain words over inflated ones: use, help, start, show (not utilize, facilitate, commence, showcase).
+- Headings in sentence case, not Title Case.`,
+    standard: `Language notes (English): plain words over inflated ones; avoid "delve", "in today's fast-paced world" and "in conclusion".`,
+  },
+  fr: {
+    natural: `Language notes (French):
+- Never use: « dans un monde en constante évolution », « à l'ère du numérique », « de nos jours »,
+  « il est important de noter que », « il convient de souligner », « force est de constater », « plongeons dans »,
+  « dans cet article, nous allons », « n'hésitez pas à », « que vous soyez X ou Y », « en conclusion »,
+  « en somme », « pour conclure », « en définitive », « un véritable atout », « incontournable »,
+  « révolutionner », « booster », « au cœur de ».
+- Don't stack connectors at the start of sentences (« Ainsi, », « De plus, », « En effet, », « Par ailleurs, »).
+  Most sentences need none.
+- No English calques or anglicisms when a common French word exists. Write French, not translated English.
+- French typography: guillemets « » with spaces inside, a space before : ; ! and ?, no em dash (tiret cadratin)
+  used as a comma or parenthesis. Headings take a capital on the first word only.
+- Pick vous or tu to fit the tone and keep it throughout.`,
+    standard: `Language notes (French): French typography (« », a space before : ; ! ?), headings with a capital on the first word only, no anglicisms, no « dans un monde en constante évolution » or « en conclusion ».`,
+  },
+};
+
+/** Language-specific writing notes for the user prompt (empty when there's nothing to add). */
+export function languageNotes(language: string, style: WritingStyle = "natural"): string {
+  const lang = writingLanguage(language);
+  if (lang !== "other") return LANGUAGE_NOTES[lang][style];
+  if (style === "standard") return "";
+  return `Language notes (${language}): apply all the writing rules in ${language}. Avoid that language's own ` +
+    `stock phrases (empty openers, "it's important to note", "in conclusion" and the like) and follow its ` +
+    `typography and punctuation conventions.`;
+}
+
+/** The site's own "avoid" list: one phrase per line (commas and semicolons also separate), deduplicated. */
+export function parseAvoidPhrases(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of text.split(/[\n;,]+/)) {
+    const p = raw.replace(/^[-*•\s"'«»]+|[\s"'«»]+$/g, "").trim();
+    if (!p || p.length > 100 || seen.has(p.toLowerCase())) continue;
+    seen.add(p.toLowerCase());
+    out.push(p);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
 
 export const THEME_SYSTEM = `You are a senior web designer. You design the look and feel of a website by filling in a
 theme specification for a fixed template system. You cannot write HTML or CSS; every visual decision is
@@ -111,6 +208,8 @@ export function articleUserPrompt(req: ArticleRequest): string {
     `Website: ${req.site.name}${req.site.tagline ? ` — ${req.site.tagline}` : ""}`,
     req.brandVoice && `Brand voice / editorial guidelines:\n${req.brandVoice}`,
     `Language: ${req.language}`,
+    languageNotes(req.language, req.style),
+    req.avoidPhrases?.length && `This site never uses these words or phrases: ${req.avoidPhrases.map((p) => `"${p}"`).join(", ")}`,
     `Tone: ${req.tone}`,
     `Length: ${LENGTH_GUIDE[req.length]}`,
     !req.covered && req.existingTitles.length &&

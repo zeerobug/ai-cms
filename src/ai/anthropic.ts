@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
 import { AiThemeSchema } from "../themes/spec.js";
-import { ARTICLE_SYSTEM, articleUserPrompt, SEO_SYSTEM, seoUserPrompt, siteSeoUserPrompt, SOCIAL_SYSTEM, socialUserPrompt, THEME_SYSTEM, themeUserPrompt } from "./prompts.js";
+import { articleSystemPrompt, articleUserPrompt, SEO_SYSTEM, seoUserPrompt, siteSeoUserPrompt, SOCIAL_SYSTEM, socialUserPrompt, THEME_SYSTEM, themeUserPrompt } from "./prompts.js";
 import {
   AiRefusalError,
   ArticleDraftSchema,
@@ -32,7 +32,7 @@ export class AnthropicProvider implements AIProvider {
   }
 
   async writeArticle(req: ArticleRequest) {
-    return this.structured(ARTICLE_SYSTEM, articleUserPrompt(req), ArticleDraftSchema, req.model, req.effort);
+    return this.structured(articleSystemPrompt(req.style), articleUserPrompt(req), ArticleDraftSchema, req.model, req.effort);
   }
 
   async designTheme(req: ThemeRequest) {

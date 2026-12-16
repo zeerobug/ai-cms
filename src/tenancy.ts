@@ -33,6 +33,10 @@ const role = z.enum(ROLES);
 export const AI_PROVIDERS = ["anthropic", "openai", "mock"] as const;
 export type AiProviderName = (typeof AI_PROVIDERS)[number];
 
+/** How AI articles read (`settings.ai.articles.writingStyle`); the prompts are in `ai/prompts.ts`. */
+export const WRITING_STYLES = ["natural", "standard"] as const;
+export type WritingStyle = (typeof WRITING_STYLES)[number];
+
 export const SOCIAL_NETWORKS = ["linkedin", "x", "facebook"] as const;
 export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
 
@@ -60,6 +64,13 @@ export const TenantSettingsSchema = z.object({
           defaultLength: z.enum(["short", "medium", "long"]).default("medium"),
           language: z.string().max(60).default("English"),
           brandVoice: z.string().max(MAX_PROMPT_LENGTH).default(""),
+          /**
+           * "natural": opinions, varied rhythm, concrete detail, no stock AI phrases, few lists (reads as written by a
+           * person). "standard": the classic structured explainer with headings, lists and a conclusion.
+           */
+          writingStyle: z.enum(WRITING_STYLES).default("natural"),
+          /** Extra words/phrases the AI must never use, one per line (on top of the built-in lists). */
+          avoidPhrases: z.string().max(2000).default(""),
           /** Max AI articles per calendar month (0 = unlimited). */
           monthlyLimit: z.number().int().min(0).default(100),
         })

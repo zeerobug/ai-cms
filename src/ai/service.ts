@@ -15,7 +15,7 @@ import { MAX_PROMPT_LENGTH } from "./limits.js";
 import { findRepeat } from "./memory.js";
 import { MockProvider } from "./mock.js";
 import { OpenAIProvider } from "./openai.js";
-import { articleImagePrompt, heroImagePrompt } from "./prompts.js";
+import { articleImagePrompt, heroImagePrompt, parseAvoidPhrases } from "./prompts.js";
 import type { AIProvider, SocialCopy, Usage } from "./provider.js";
 
 export class PolicyError extends Error {
@@ -343,6 +343,8 @@ export class AiService {
       length: input.length || s.articles.defaultLength,
       language: s.articles.language,
       brandVoice: s.articles.brandVoice,
+      style: s.articles.writingStyle,
+      avoidPhrases: parseAvoidPhrases(s.articles.avoidPhrases),
       site: { name: t.name, tagline: t.tagline },
       existingTitles: existing,
       covered,

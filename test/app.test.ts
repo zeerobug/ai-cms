@@ -3,6 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { MockProvider } from "../src/ai/mock.js";
+import type { ArticleRequest } from "../src/ai/provider.js";
 import { createApp } from "../src/app.js";
 import { config } from "../src/config.js";
 import { hashPassword } from "../src/auth.js";
@@ -12,9 +13,17 @@ import { TenantSettingsSchema } from "../src/tenancy.js";
 
 /** Records which provider/key tenants with their own LLM settings resolve to. */
 const factoryCalls: { name: string; apiKey: string | undefined }[] = [];
+/** Article requests sent to the platform provider. */
+const articleRequests: ArticleRequest[] = [];
+class RecordingProvider extends MockProvider {
+  override async writeArticle(req: ArticleRequest) {
+    articleRequests.push(req);
+    return super.writeArticle(req);
+  }
+}
 const { app, repo, ai } = createApp({
   db: openDb(":memory:"),
-  provider: new MockProvider(),
+  provider: new RecordingProvider(),
   providerFactory: (name, apiKey) => {
     factoryCalls.push({ name, apiKey });
     // Like the real Claude provider, "anthropic" here can't generate images.
@@ -301,6 +310,28 @@ test("admin API pages return data", async () => {
   const s = await login("owner@x.com", "pw-owner-1");
   for (const p of ["/sites", "/t/open", "/t/open/dashboard", "/t/open/articles", "/t/open/articles/new", "/t/open/themes", "/t/open/settings"]) await getJson(p, s);
   for (const p of ["/s/open", "/s/open/feed.xml"]) assert.equal((await fetch(base + p)).status, 200, p);
+});
+
+test("writing style and avoid list from the site settings reach the article writer", async () => {
+  repo.createTenant({ slug: "style", name: "Style", ownerId: users.owner });
+  const s = await login("owner@x.com", "pw-owner-1");
+  const settings = await getJson("/t/style/settings", s);
+  assert.equal(settings.ai.articles.writingStyle, "natural");
+
+  await runJob("/t/style/ai/article", s, { topic: "default writing style" });
+  assert.equal(articleRequests.at(-1)!.style, "natural");
+  assert.deepEqual(articleRequests.at(-1)!.avoidPhrases, []);
+
+  const ai = { ...settings.ai, articles: { ...settings.ai.articles, language: "Français", writingStyle: "standard", avoidPhrases: "sans plus attendre\nincroyable" } };
+  assert.equal((await call("PUT", "/t/style/settings", s, { name: "Style", tagline: "", domain: null, ai })).status, 200);
+  await runJob("/t/style/ai/article", s, { topic: "le pain au levain" });
+  const req = articleRequests.at(-1)!;
+  assert.equal(req.style, "standard");
+  assert.equal(req.language, "Français");
+  assert.deepEqual(req.avoidPhrases, ["sans plus attendre", "incroyable"]);
+
+  const bad = { ...ai, articles: { ...ai.articles, writingStyle: "robotic" } };
+  assert.equal((await call("PUT", "/t/style/settings", s, { name: "Style", tagline: "", domain: null, ai: bad })).status, 400);
 });
 
 test("tenant LLM provider and API key: stored encrypted, used for jobs, platform default otherwise", async () => {

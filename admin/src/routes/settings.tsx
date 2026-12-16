@@ -70,6 +70,8 @@ function SettingsForm({ s }: { s: SettingsData }) {
         defaultTone: field(fd, "defaultTone") || ai.articles.defaultTone,
         defaultLength: field(fd, "defaultLength") as ArticleLength,
         brandVoice: field(fd, "brandVoice"),
+        writingStyle: field(fd, "writingStyle") === "standard" ? "standard" : "natural",
+        avoidPhrases: field(fd, "avoidPhrases"),
       },
       themes: { autoApply: checked(fd, "autoApply"), minRoleToAutoApply: field(fd, "minRoleToAutoApply") as Role },
       images: { monthlyLimit: Math.max(0, Math.floor(Number(field(fd, "imageMonthlyLimit")) || 0)) },
@@ -178,6 +180,18 @@ function SettingsForm({ s }: { s: SettingsData }) {
           <div><label>Default tone</label><input name="defaultTone" defaultValue={ai.articles.defaultTone} /></div>
           <div><label>Default length</label><select name="defaultLength" defaultValue={ai.articles.defaultLength}>{LENGTHS.map((l) => <option key={l}>{l}</option>)}</select></div>
         </div>
+        <div className="row">
+          <div>
+            <label>Writing style</label>
+            <select name="writingStyle" defaultValue={ai.articles.writingStyle}>
+              <option value="natural">Natural: reads like a person wrote it</option>
+              <option value="standard">Standard: structured explainer</option>
+            </select>
+          </div>
+        </div>
+        <p className="muted">Natural asks for opinions, varied sentences, concrete details and few lists, and bans stock AI phrases (in English, French and other languages). Standard writes classic headed articles with lists and a conclusion.</p>
+        <label>Words and phrases the AI must never use (one per line, on top of the built-in list)</label>
+        <textarea name="avoidPhrases" rows={3} maxLength={2000} defaultValue={ai.articles.avoidPhrases} placeholder={"cutting-edge\nsans plus attendre"} />
         <MarkdownField label="Brand voice & editorial guidelines (given to the AI on every article)" name="brandVoice" defaultValue={ai.articles.brandVoice} placeholder="Audience, style rules, words to avoid, house style…" />
 
         <h2>Design</h2>
