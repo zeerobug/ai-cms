@@ -8,7 +8,7 @@ Multi-tenant CMS with built-in AI: each site (tenant) can have Claude write and 
 
 ```bash
 pnpm install
-pnpm seed          # tenants "demo" (AI may auto-publish) + "acme" (AI output needs review); login admin@example.com / password123
+pnpm seed          # tenants "demo" (AI may auto-publish) + "acme" (AI output needs review) + "showcase" (finished demo site for prospects, `src/seed-showcase.ts`); login admin@example.com / password123
 pnpm dev           # http://localhost:3000/admin — tsx watch + Vite middleware (HMR), one port
 pnpm build         # builds the React admin to dist/admin (needed for `pnpm start`)
 pnpm start         # NODE_ENV=production: serves dist/admin

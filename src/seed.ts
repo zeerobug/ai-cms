@@ -1,11 +1,12 @@
 /**
- * Creates two demo tenants with users and sample content.
+ * Creates three demo tenants with users and sample content.
  *   npm run seed
  */
 import { hashPassword } from "./auth.js";
 import { markdownToBlocks } from "./content/blocks.js";
 import { openDb } from "./db.js";
 import { Repo } from "./repo.js";
+import { seedShowcase } from "./seed-showcase.js";
 import { TenantSettingsSchema } from "./tenancy.js";
 
 const repo = new Repo(openDb());
@@ -61,7 +62,9 @@ if (!repo.tenantBySlug("acme")) {
   console.log("Created tenant 'acme' (AI output requires review)");
 }
 
+if (seedShowcase(repo, admin)) console.log("Created tenant 'showcase' (Grain & Ember Roasters, a finished demo site for prospects)");
+
 console.log(`\nLog in at http://localhost:3000/admin with any of:
-  admin@example.com / ${PASSWORD}  (owner of both sites)
+  admin@example.com / ${PASSWORD}  (owner of all sites)
   editor@example.com / ${PASSWORD} (editor on demo)
   author@example.com / ${PASSWORD} (author on both)`);
