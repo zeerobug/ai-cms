@@ -207,6 +207,28 @@ CREATE TABLE IF NOT EXISTS ai_memory (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Billing account: the user who pays for their sites (plan, trial, Stripe subscription).
+CREATE TABLE IF NOT EXISTS billing_accounts (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  plan TEXT NOT NULL,
+  interval TEXT,
+  -- 'trial' (our own no-card trial), 'expired' (trial over), or a Stripe subscription status.
+  status TEXT NOT NULL,
+  trial_ends_at TEXT,
+  stripe_customer_id TEXT UNIQUE,
+  stripe_subscription_id TEXT,
+  period_end TEXT,
+  cancel_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Stripe webhook events already handled (Stripe can deliver an event more than once).
+CREATE TABLE IF NOT EXISTS billing_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_ai_memory ON ai_memory(tenant_id, id);
 CREATE INDEX IF NOT EXISTS idx_ai_memory_article ON ai_memory(article_id);
 CREATE INDEX IF NOT EXISTS idx_calendar_recurrences ON calendar_recurrences(next_at);
@@ -237,6 +259,8 @@ export function openDb(file = config.dbPath): DB {
   addColumnIfMissing(db, "articles", "seo_title", "TEXT NOT NULL DEFAULT ''");
   // Entries created by a recurring prompt: the AI must pick a subject it hasn't covered.
   addColumnIfMissing(db, "calendar_entries", "recurring", "INTEGER NOT NULL DEFAULT 0");
+  // The user whose plan covers this site (NULL = not billed: sites from before billing, seeds).
+  addColumnIfMissing(db, "tenants", "billing_user_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL");
   migrateJobKinds(db);
   // Jobs that were running when the process died can never finish.
   db.prepare(

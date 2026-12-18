@@ -71,6 +71,62 @@ export interface TenantInfo {
     /** AI fills in missing SEO metadata when an article is published. */
     seoAuto: boolean;
   };
+  /** The plan that covers this site; null when the site isn't billed (billing off, or an older site). */
+  billing: { plan: string; active: boolean; notice: string | null; isPayer: boolean } | null;
+}
+
+export type PlanId = "starter" | "growth" | "business";
+export type BillingInterval = "month" | "year";
+
+export interface BillingPlan {
+  id: PlanId;
+  name: string;
+  /** Euro cents, excluding VAT. */
+  price: Record<BillingInterval, number>;
+  limits: {
+    sites: number;
+    members: number;
+    articles: number;
+    images: number;
+    seo: number;
+    networks: SocialNetwork[];
+    netlify: boolean;
+    api: boolean;
+    ownKey: boolean;
+    recurring: boolean;
+  };
+}
+
+/** GET /billing: the logged-in user's plan (they pay for the sites they created). */
+export interface BillingData {
+  /** false when billing is off on this server, or for superadmins. */
+  enabled: boolean;
+  plans: BillingPlan[];
+  trial: { days: number; articles: number };
+  account: {
+    plan: PlanId;
+    /** 'trial', 'expired', 'none', or a Stripe status (active, past_due, canceled, …). */
+    status: string;
+    active: boolean;
+    trial: boolean;
+    trialEndsAt: string | null;
+    periodEnd: string | null;
+    cancelAt: string | null;
+    interval: BillingInterval | null;
+    /** Has a Stripe customer, so the billing portal can open. */
+    hasCustomer: boolean;
+    /** Paying subscription: change plans in the portal, not at checkout. */
+    subscribed: boolean;
+  } | null;
+  notice: string | null;
+  sites: { slug: string; name: string }[];
+  /** AI usage this month across those sites. */
+  usage: { articles: number; images: number; seo: number };
+}
+
+export interface CheckoutInput {
+  plan: PlanId;
+  interval: BillingInterval;
 }
 
 export interface ArticleSummary {

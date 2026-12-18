@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import { safeUrl } from "../util/html.js";
 import { MAX_PROMPT_LENGTH, promptSummary } from "../ai/limits.js";
+import type { BillingService } from "../billing/service.js";
+import { isInterval, isPlanId, PLAN_IDS, PLANS, TRIAL } from "../billing/plans.js";
+import { StripeError } from "../billing/stripe.js";
 import type { CalendarService } from "../calendar/service.js";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ZodError } from "zod";
@@ -39,6 +42,8 @@ import {
   type PublishData,
   type PublishInput,
   type SessionInfo,
+  type BillingData,
+  type CheckoutInput,
   type SettingsData,
   type SocialData,
   type SocialInput,
@@ -82,7 +87,10 @@ export const PROVIDER_LABELS: Record<(typeof AI_PROVIDERS)[number], string> = {
  * Mutations must be `application/json` (blocks cross-site form posts) and carry `X-CSRF-Token`
  * once logged in (enforced by sessionMiddleware).
  */
-export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishService, social: SocialService, calendar: CalendarService) {
+/** Site addresses that would clash with admin pages (/admin/<slug>). */
+const RESERVED_SLUGS = new Set(["login", "signup", "billing", "api", "assets"]);
+
+export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishService, social: SocialService, calendar: CalendarService, billing: BillingService) {
   const r = express.Router();
   const articleSummary = makeArticleSummary(repo);
 
@@ -119,9 +127,10 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
     if (password.length < 8) throw new HttpError(400, "Password must be at least 8 characters.");
     if (!slug) throw new HttpError(400, "Please choose a site address.");
     if (repo.userByEmail(email)) throw new HttpError(409, "That email already has an account; log in instead.");
-    if (repo.tenantBySlug(slug)) throw new HttpError(409, "That site address is taken.");
+    if (repo.tenantBySlug(slug) || RESERVED_SLUGS.has(slug)) throw new HttpError(409, "That site address is taken.");
     const userId = repo.createUser(email, str(req.body.name), hashPassword(password));
-    const t = repo.createTenant({ slug, name: str(req.body.site) || slug, ownerId: userId });
+    const t = repo.createTenant({ slug, name: str(req.body.site) || slug, ownerId: userId, billingUserId: billing.enabled ? userId : undefined });
+    billing.siteCreated(userId);
     loginAs(res, userId);
     res.status(201).json({ ...session(res), site: t.slug });
   });
@@ -164,9 +173,50 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
   r.post("/sites", (req, res) => {
     const slug = slugify(str(req.body.slug));
     if (!slug) throw new HttpError(400, "Please choose a slug.");
-    if (repo.tenantBySlug(slug)) throw new HttpError(409, "That slug is taken.");
-    const t = repo.createTenant({ slug, name: str(req.body.name) || slug, ownerId: res.locals.user!.id });
+    if (repo.tenantBySlug(slug) || RESERVED_SLUGS.has(slug)) throw new HttpError(409, "That slug is taken.");
+    const userId = res.locals.user!.id;
+    billing.assertCanCreateSite(userId);
+    const t = repo.createTenant({ slug, name: str(req.body.name) || slug, ownerId: userId, billingUserId: billing.forUser(userId) ? userId : undefined });
+    billing.siteCreated(userId);
     res.status(201).json({ slug: t.slug });
+  });
+
+  // ---- billing (per user: you pay for the sites you created) ---------------------------------
+
+  r.get("/billing", (_req, res) => {
+    const user = res.locals.user!;
+    const s = billing.forUser(user.id);
+    const body: BillingData = {
+      enabled: !!s,
+      plans: PLAN_IDS.map((id) => ({ ...PLANS[id], limits: { ...PLANS[id].limits, networks: [...PLANS[id].limits.networks] } })),
+      trial: { days: TRIAL.days, articles: TRIAL.articles },
+      account: s && {
+        plan: s.plan.id,
+        status: s.status,
+        active: s.active,
+        trial: s.trial,
+        trialEndsAt: s.trialEndsAt,
+        periodEnd: s.periodEnd,
+        cancelAt: s.cancelAt,
+        interval: s.interval,
+        hasCustomer: s.hasCustomer,
+        subscribed: s.subscribed,
+      },
+      notice: billing.notice(s),
+      sites: repo.billedSites(user.id).map(({ slug, name }) => ({ slug, name })),
+      usage: repo.billedUsageThisMonth(user.id),
+    };
+    res.json(body);
+  });
+
+  r.post("/billing/checkout", async (req, res) => {
+    const b = (req.body ?? {}) as Partial<CheckoutInput>;
+    if (!isPlanId(b.plan) || !isInterval(b.interval)) throw new HttpError(400, "Choose a plan and monthly or yearly billing.");
+    res.json({ url: await billing.checkout(res.locals.user!, b.plan, b.interval, requestOrigin(req)) });
+  });
+
+  r.post("/billing/portal", async (req, res) => {
+    res.json({ url: await billing.portal(res.locals.user!, requestOrigin(req)) });
   });
 
   // ---- tenant scope ---------------------------------------------------------
@@ -200,7 +250,7 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
     return row;
   };
 
-  t.get("/", (_req, res) => void res.json(tenantInfo(tenantOf(res), roleOf(res), ai)));
+  t.get("/", (_req, res) => void res.json(tenantInfo(tenantOf(res), roleOf(res), ai, billing, res.locals.user!.id)));
 
   t.get("/dashboard", (_req, res) => {
     const tn = tenantOf(res);
@@ -545,6 +595,7 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
     }
     const apiKey = str(b.apiKey).trim();
     if (apiKey && (apiKey.length > 500 || /\s/.test(apiKey))) throw new HttpError(400, "That API key doesn't look valid.");
+    if (apiKey) billing.assertFeature(tn, "ownKey");
     repo.updateTenant(tn.id, { name: str(b.name).trim() || tn.name, tagline: str(b.tagline), domain, settings: parsed.data });
     if (apiKey) repo.setTenantAiKey(tn.id, encryptSecret(apiKey));
     else if (b.clearKey === true) repo.setTenantAiKey(tn.id, null);
@@ -582,6 +633,7 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
     if (!parsed.success) throw new HttpError(400, "That doesn't look like a Netlify site ID (use the API ID from Site configuration, or the site's name).");
     const token = str(b.token).trim();
     if (token && (token.length > 500 || /\s/.test(token))) throw new HttpError(400, "That Netlify token doesn't look valid.");
+    if ((parsed.data.netlifySiteId && parsed.data.netlifySiteId !== tn.settings.publish.netlifySiteId) || token) billing.assertFeature(tn, "netlify");
     // Store the token first: saving settings notifies listeners, which may schedule a deploy.
     if (token) repo.setTenantPublishToken(tn.id, encryptSecret(token));
     else if (b.clearToken === true) repo.setTenantPublishToken(tn.id, null);
@@ -596,6 +648,7 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
   });
 
   t.post("/publish/deploy", need("article.publish"), (_req, res) => {
+    billing.assertFeature(tenantOf(res), "netlify");
     const id = publish.requestDeploy(tenantOf(res), res.locals.user!.id);
     res.status(202).json({ deployId: id, message: "Deploy started." });
   });
@@ -727,6 +780,7 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
   });
 
   t.post("/calendar/:id/recurrences", need("article.publish"), (req, res) => {
+    billing.assertFeature(tenantOf(res), "recurring");
     const c = findCalendar(res, req.params.id);
     const id = repo.createCalendarRecurrence(tenantOf(res).id, c.id, readRecurrence(req.body));
     calendar.poke();
@@ -854,6 +908,10 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
         patch[n]![f.key] = v;
       }
     }
+    // Networks already on stay on after a downgrade; only switching new ones on is checked.
+    const blocked = billing.blockedNetworks(tn, parsed.data.networks.filter((n) => !prev.networks.includes(n)));
+    if (blocked.length)
+      throw new PolicyError(`${blocked.map((n) => NETWORK_LABELS[n]).join(", ")} isn't included in this site's plan. Upgrade in Billing to use it.`, 402);
     // Store the credentials first: saving settings notifies listeners, which may start posting.
     social.saveCredentials(tn.id, patch, networkList(b.clear));
     repo.updateTenantSettings(tn.id, { ...tn.settings, social: parsed.data });
@@ -881,6 +939,7 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
     if (!email.includes("@")) throw new HttpError(400, "Please enter a valid email.");
     const role = roleParam(req.body?.role);
     let user = repo.userByEmail(email);
+    if (!user || !repo.roleFor(user.id, tn.id)) billing.assertCanAddMember(tn);
     let tempPassword: string | undefined;
     if (!user) {
       tempPassword = crypto.randomBytes(9).toString("base64url");
@@ -898,6 +957,7 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
   });
 
   t.post("/tokens", need("settings.manage"), (req, res) => {
+    billing.assertFeature(tenantOf(res), "api");
     const token = repo.createApiToken(tenantOf(res).id, str(req.body?.name).trim() || "token", roleParam(req.body?.role));
     res.status(201).json({ token });
   });
@@ -911,7 +971,7 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
 
   r.use((_req, _res, next) => next(new HttpError(404, "Not found.")));
   r.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (err instanceof HttpError || err instanceof PolicyError || err instanceof PublishError || err instanceof SocialError) return void res.status(err.status).json({ error: err.message });
+    if (err instanceof HttpError || err instanceof PolicyError || err instanceof PublishError || err instanceof SocialError || err instanceof StripeError) return void res.status(err.status).json({ error: err.message });
     if (err instanceof ZodError) return void res.status(400).json({ error: "Please check the form: " + err.issues.map((i) => i.message).join("; ") });
     if ((err as { type?: string })?.type === "entity.too.large")
       return void res.status(413).json({ error: `That file is too large (${MAX_IMAGE_BYTES / 1024 / 1024} MB max).` });
@@ -926,9 +986,11 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
 // Mappers
 // ---------------------------------------------------------------------------
 
-export function tenantInfo(tn: Tenant, role: Role, ai: AiService): TenantInfo {
+export function tenantInfo(tn: Tenant, role: Role, ai: AiService, billing: BillingService, userId: number): TenantInfo {
   const s = tn.settings.ai;
+  const b = billing.forTenant(tn);
   return {
+    billing: b && { plan: b.plan.name, active: b.active, notice: billing.notice(b), isPayer: b.payerId === userId },
     slug: tn.slug,
     name: tn.name,
     tagline: tn.tagline,

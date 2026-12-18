@@ -24,6 +24,7 @@ const router = createBrowserRouter(
         { path: "login", lazy: () => import("./routes/login") },
         { path: "signup", lazy: () => import("./routes/signup") },
         { index: true, lazy: () => import("./routes/sites") },
+        { path: "billing", lazy: () => import("./routes/billing") },
         {
           id: "tenant",
           path: ":tenant",
@@ -85,7 +86,7 @@ function Header() {
   const { user } = useSession();
   const inTenant = useMatch("/:tenant/*");
   const navigate = useNavigate();
-  const slug = inTenant && !["login", "signup"].includes(inTenant.params.tenant!) ? inTenant.params.tenant! : null;
+  const slug = inTenant && !["login", "signup", "billing"].includes(inTenant.params.tenant!) ? inTenant.params.tenant! : null;
   async function logout() {
     setSession(await api<SessionInfo>("/logout", { method: "POST" }));
     navigate("/login");
@@ -97,6 +98,7 @@ function Header() {
       <span className="sp" />
       {user && (
         <>
+          <Link to="/billing">Billing</Link>
           <span className="muted">{user.email}</span>
           <button className="sm sec" onClick={logout}>Log out</button>
         </>

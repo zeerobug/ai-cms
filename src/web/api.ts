@@ -1,6 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ZodError } from "zod";
 import { PolicyError, type AiService } from "../ai/service.js";
+import type { BillingService } from "../billing/service.js";
 import { BlocksSchema, markdownToBlocks } from "../content/blocks.js";
 import { isImageUrl } from "../content/media.js";
 import { safeJson, type Repo } from "../repo.js";
@@ -18,14 +19,17 @@ import { can, type Role } from "../tenancy.js";
  *   POST /api/v1/ai/seo[?wait=1]      { target: "article", articleId, mode?: "replace" | "fill" } | { target: "articles" } | { target: "site" }
  *   GET  /api/v1/jobs/:id
  */
-export function apiRouter(repo: Repo, ai: AiService) {
+export function apiRouter(repo: Repo, ai: AiService, billing?: BillingService) {
   const r = express.Router();
 
   r.use((req: Request, res: Response, next: NextFunction) => {
     const m = /^Bearer\s+(.+)$/i.exec(req.get("authorization") ?? "");
     const tok = m && repo.apiToken(m[1].trim());
     if (!tok) return void res.status(401).json({ error: "Missing or invalid API token" });
-    res.locals.tenant = repo.tenantById(tok.tenant_id);
+    const tenant = repo.tenantById(tok.tenant_id);
+    if (tenant && billing && !billing.allows(tenant, "api"))
+      return void res.status(402).json({ error: "The REST API isn't included in this site's plan." });
+    res.locals.tenant = tenant;
     res.locals.apiRole = tok.role;
     next();
   });

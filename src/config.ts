@@ -56,4 +56,14 @@ export const config = {
   /** Sender of notification emails, e.g. "AICMS <cms@example.com>". */
   mailFrom: process.env.MAIL_FROM ?? "",
   secureCookies: process.env.NODE_ENV === "production",
+  /**
+   * Stripe secret key (sk_test_… / sk_live_…). Setting it turns billing on: new sites start a free
+   * trial and plan limits apply to the sites a user pays for. '' = billing off, nothing is limited
+   * beyond each site's own settings.
+   */
+  stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? "",
+  /** Signing secret of the Stripe webhook endpoint (whsec_…) that points at /billing/webhook. */
+  stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? "",
+  /** Let Stripe Tax compute VAT at checkout (turn Stripe Tax on in the dashboard first). */
+  stripeAutomaticTax: process.env.STRIPE_AUTOMATIC_TAX === "true",
 };
