@@ -71,7 +71,7 @@ function AiThemeForm({ themes }: { themes: ThemeSummary[] }) {
     const fd = new FormData(e.currentTarget);
     run(async () => {
       const { jobId } = await api<{ jobId: number }>(`${tapi(tenant.slug)}/ai/theme`, {
-        body: { prompt: field(fd, "prompt"), baseThemeId: Number(field(fd, "baseThemeId")) || undefined, palette: field(fd, "palette"), apply: checked(fd, "apply"), heroImage: checked(fd, "heroImage") },
+        body: { prompt: field(fd, "prompt"), baseThemeId: Number(field(fd, "baseThemeId")) || undefined, palette: field(fd, "palette"), heroImage: checked(fd, "heroImage") },
       });
       navigate(`/${tenant.slug}/jobs/${jobId}`);
     });
@@ -84,10 +84,7 @@ function AiThemeForm({ themes }: { themes: ThemeSummary[] }) {
       <div className="row"><div><label>Start from</label><BaseThemeSelect themes={themes} /></div></div>
       <PaletteField hint="The AI builds the colors from it; colors named after a role (primary, background, …) are kept exactly." />
       {tenant.ai.imageProvider && <label className="check"><input type="checkbox" name="heroImage" /> Also generate a hero image for the home page</label>}
-      <label className="check">
-        <input type="checkbox" name="apply" disabled={!tenant.ai.canAutoApply} /> Apply to the live site immediately
-        {!tenant.ai.canAutoApply && <span className="muted">(disabled by site settings — you can apply it manually after reviewing)</span>}
-      </label>
+      <p className="muted">The new theme is saved, not applied: preview it, then apply it here if you like it.</p>
       <button disabled={busy}>Design it</button>
     </form>
   );

@@ -64,13 +64,6 @@ export const TenantSettingsSchema = z.object({
           monthlyLimit: z.number().int().min(0).default(100),
         })
         .prefault({}),
-      themes: z
-        .object({
-          /** May AI-designed themes be applied to the live site immediately? */
-          autoApply: z.boolean().default(false),
-          minRoleToAutoApply: role.default("editor"),
-        })
-        .prefault({}),
       images: z
         .object({
           /** Max AI-generated images per calendar month (0 = unlimited). */
@@ -181,18 +174,11 @@ export function aiArticlePublishDecision(
   return { publish: true, reason: "Published automatically (allowed by site settings)." };
 }
 
-export function aiThemeApplyDecision(
-  settings: TenantSettings,
-  userRole: Role,
-  requestedApply: boolean,
-): { apply: boolean; reason: string } {
-  if (!requestedApply) return { apply: false, reason: "Saved as a new theme; not applied." };
-  if (!settings.ai.themes.autoApply)
-    return { apply: false, reason: "Saved but not applied: this site requires a human to apply AI themes." };
-  if (!atLeast(userRole, settings.ai.themes.minRoleToAutoApply))
-    return { apply: false, reason: `Saved but not applied: only ${settings.ai.themes.minRoleToAutoApply}s can auto-apply.` };
-  return { apply: true, reason: "Applied to the live site (allowed by site settings)." };
-}
+/**
+ * AI redesigns never go live on their own: a theme job only saves the theme, and a person previews it
+ * and applies it from the Design page. There is deliberately no setting to change this.
+ */
+export const AI_THEME_SAVED_MESSAGE = "Saved as a new theme. Preview it, then apply it from the Design page if you like it.";
 
 /** Extract a tenant slug from a Host header using BASE_DOMAIN subdomains. */
 export function slugFromHost(host: string | undefined): string | null {

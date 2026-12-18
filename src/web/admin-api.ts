@@ -229,7 +229,6 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
     const b = req.body ?? {};
     const jobId = ai.requestTheme(tenantOf(res), actor(res), {
       prompt: str(b.prompt),
-      apply: b.apply === true,
       baseThemeId: num(b.baseThemeId) || undefined,
       palette: str(b.palette).trim() || undefined,
       heroImage: b.heroImage === true,
@@ -938,7 +937,6 @@ export function tenantInfo(tn: Tenant, role: Role, ai: AiService): TenantInfo {
       enabled: s.enabled,
       provider: ai.providerNameFor(tn),
       canAutoPublish: s.articles.autoPublish && can(role, "article.create") && atLeast(role, s.articles.minRoleToAutoPublish),
-      canAutoApply: s.themes.autoApply && atLeast(role, s.themes.minRoleToAutoApply),
       imageProvider: ai.imageProviderNameFor(tn),
       defaultTone: s.articles.defaultTone,
       defaultLength: s.articles.defaultLength,

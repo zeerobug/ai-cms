@@ -6,7 +6,7 @@ import { AnthropicProvider } from "../src/ai/anthropic.js";
 import { OpenAIProvider } from "../src/ai/openai.js";
 import { AiRefusalError } from "../src/ai/provider.js";
 import { blocksToMarkdown, markdownToBlocks, renderBlocks, renderInline } from "../src/content/blocks.js";
-import { aiArticlePublishDecision, aiThemeApplyDecision, TenantSettingsSchema } from "../src/tenancy.js";
+import { aiArticlePublishDecision, TenantSettingsSchema } from "../src/tenancy.js";
 import { renderArticle, renderHome, renderRobots, renderSitemap, type ArticleView } from "../src/themes/render.js";
 import { cleanMeta, seoGaps, seoPatch, type SeoFields } from "../src/content/seo.js";
 import { DatabaseSync } from "node:sqlite";
@@ -91,15 +91,13 @@ test("rendered pages carry theme tokens and layout classes", () => {
   assert.ok(page.includes("Site &lt;x&gt;"));
 });
 
-test("AI publish/apply policy", () => {
+test("AI publish policy", () => {
   const strict = TenantSettingsSchema.parse({});
-  const open = TenantSettingsSchema.parse({ ai: { articles: { autoPublish: true }, themes: { autoApply: true } } });
+  const open = TenantSettingsSchema.parse({ ai: { articles: { autoPublish: true } } });
   assert.equal(aiArticlePublishDecision(strict, "owner", true).publish, false);
   assert.equal(aiArticlePublishDecision(open, "editor", true).publish, true);
   assert.equal(aiArticlePublishDecision(open, "author", true).publish, false); // below minRoleToAutoPublish
   assert.equal(aiArticlePublishDecision(open, "owner", false).publish, false); // not requested
-  assert.equal(aiThemeApplyDecision(strict, "owner", true).apply, false);
-  assert.equal(aiThemeApplyDecision(open, "editor", true).apply, true);
 });
 
 function fakeClient(response: Record<string, unknown>) {
