@@ -104,8 +104,8 @@ function PublishForm({ p }: { p: PublishData }) {
       <h2 style={{ marginTop: 0 }}>Netlify</h2>
       <div className="row">
         <div>
-          <label>Site ID <span className="muted">(Site configuration → Site ID, or the site's name)</span></label>
-          <input name="netlifySiteId" defaultValue={p.netlifySiteId} placeholder="3f6c…-…  or  my-blog" />
+          <label>Site ID <span className="muted">(the site's name, e.g. my-blog.netlify.app, or its API ID)</span></label>
+          <input name="netlifySiteId" defaultValue={p.netlifySiteId} placeholder="my-blog.netlify.app  or  3f6c…-…" />
         </div>
         <div>
           <label>
@@ -124,7 +124,8 @@ function PublishForm({ p }: { p: PublishData }) {
       {p.token.stored && <label className="check"><input type="checkbox" name="clearToken" /> Remove the stored token</label>}
       <label className="check"><input type="checkbox" name="auto" defaultChecked={p.auto} /> Deploy automatically whenever the public site changes</label>
       <p className="muted">
-        Create an empty site in Netlify first (Add new site → Deploy manually), then paste its ID here. The token is stored encrypted and never shown again.
+        Create an empty site in Netlify first (Add new project → Deploy manually), then paste its name here. The token is stored encrypted and never shown again.{" "}
+        <a href="https://ai-cms.iteas.dev/docs/netlify-token/" target="_blank" rel="noreferrer">Step-by-step guide: Netlify account and token</a>.
         Deploys only upload files that changed, and are skipped when nothing visible changed (e.g. editing a draft).
       </p>
       <p className="mt-4"><button disabled={busy}>Save publishing settings</button></p>

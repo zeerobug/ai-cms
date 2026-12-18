@@ -209,7 +209,7 @@ test("NetlifyClient: digest deploy uploads only required files and waits until r
     const method = init.method ?? "GET";
     calls.push({ method, url, body: typeof init.body === "string" ? JSON.parse(init.body) : init.body });
     assert.equal((init.headers as Record<string, string>).authorization, "Bearer tok");
-    if (method === "GET" && url.endsWith("/sites/my-site")) return json({ id: "u1", name: "my-site", ssl_url: "https://blog.example.com" });
+    if (method === "GET" && url.endsWith("/sites/my-site.netlify.app") /* a bare name is sent as its domain */) return json({ id: "u1", name: "my-site", ssl_url: "https://blog.example.com" });
     if (method === "POST") return json({ id: "dep1", state: "preparing" });
     if (method === "GET" && url.includes("/deploys/dep1")) {
       polls++;

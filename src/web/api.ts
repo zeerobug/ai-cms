@@ -13,7 +13,7 @@ import { can, type Role } from "../tenancy.js";
  *   GET  /api/v1/articles/:id
  *   POST /api/v1/articles            { title, markdown | blocks, summary?, seoTitle?, seoDescription?, tags?, status?, imageUrl?, imageAlt? }
  *   POST /api/v1/ai/articles[?wait=1] { topic, instructions?, tone?, length?, publish?, designLook?, coverImage? }
- *   POST /api/v1/ai/themes[?wait=1]   { prompt, apply?, baseThemeId?, palette?, heroImage? }
+ *   POST /api/v1/ai/themes[?wait=1]   { prompt, baseThemeId?, palette?, heroImage? }  (saved, never applied)
  *        palette: text in any supported format, ["#hex", …] or { primary: "#hex", … }
  *   POST /api/v1/ai/seo[?wait=1]      { target: "article", articleId, mode?: "replace" | "fill" } | { target: "articles" } | { target: "site" }
  *   GET  /api/v1/jobs/:id

@@ -63,7 +63,6 @@ export interface TenantInfo {
     /** Effective provider name for this site ("anthropic", "mock", …). */
     provider: string;
     canAutoPublish: boolean;
-    canAutoApply: boolean;
     /** Provider that generates images for this site, or null if AI images aren't available. */
     imageProvider: string | null;
     defaultTone: string;
@@ -218,7 +217,6 @@ export interface AiSettings {
     brandVoice: string;
     monthlyLimit: number;
   };
-  themes: { autoApply: boolean; minRoleToAutoApply: Role };
   images: { monthlyLimit: number };
   seo: { autoOptimize: boolean; monthlyLimit: number };
 }

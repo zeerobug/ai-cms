@@ -71,7 +71,6 @@ function SettingsForm({ s }: { s: SettingsData }) {
         defaultLength: field(fd, "defaultLength") as ArticleLength,
         brandVoice: field(fd, "brandVoice"),
       },
-      themes: { autoApply: checked(fd, "autoApply"), minRoleToAutoApply: field(fd, "minRoleToAutoApply") as Role },
       images: { monthlyLimit: Math.max(0, Math.floor(Number(field(fd, "imageMonthlyLimit")) || 0)) },
       seo: { autoOptimize: checked(fd, "seoAutoOptimize"), monthlyLimit: Math.max(0, Math.floor(Number(field(fd, "seoMonthlyLimit")) || 0)) },
     };
@@ -179,10 +178,6 @@ function SettingsForm({ s }: { s: SettingsData }) {
           <div><label>Default length</label><select name="defaultLength" defaultValue={ai.articles.defaultLength}>{LENGTHS.map((l) => <option key={l}>{l}</option>)}</select></div>
         </div>
         <MarkdownField label="Brand voice & editorial guidelines (given to the AI on every article)" name="brandVoice" defaultValue={ai.articles.brandVoice} placeholder="Audience, style rules, words to avoid, house style…" />
-
-        <h2>Design</h2>
-        <label className="check"><input type="checkbox" name="autoApply" defaultChecked={ai.themes.autoApply} /> Allow AI-designed themes to be applied to the live site immediately</label>
-        <div className="row"><div><label>Minimum role to auto-apply</label><RoleSelect name="minRoleToAutoApply" defaultValue={ai.themes.minRoleToAutoApply} /></div></div>
 
         <h2>Images</h2>
         <div className="row"><div><label>Monthly AI image limit (0 = unlimited)</label><input type="number" min={0} name="imageMonthlyLimit" defaultValue={ai.images.monthlyLimit} /></div></div>

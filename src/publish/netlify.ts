@@ -26,6 +26,15 @@ export interface NetlifyApi {
   deploy(siteId: string, files: StaticFile[]): Promise<NetlifyDeployResult>;
 }
 
+/**
+ * What the Netlify API accepts as a site reference: the API ID (a UUID) or the site's domain.
+ * A bare site name ("my-blog") is a 404 there, so it becomes "my-blog.netlify.app".
+ */
+export function netlifySiteRef(siteId: string): string {
+  const id = siteId.trim();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || id.includes(".") ? id : `${id}.netlify.app`;
+}
+
 export class NetlifyError extends Error {
   constructor(message: string, public status?: number) {
     super(message);
@@ -90,7 +99,7 @@ export class NetlifyClient implements NetlifyApi {
   }
 
   async site(siteId: string): Promise<NetlifySite> {
-    const s = await this.request<{ id: string; name: string; ssl_url?: string; url?: string }>("GET", `/sites/${encodeURIComponent(siteId)}`);
+    const s = await this.request<{ id: string; name: string; ssl_url?: string; url?: string }>("GET", `/sites/${encodeURIComponent(netlifySiteRef(siteId))}`);
     const url = (s.ssl_url || s.url || `https://${s.name}.netlify.app`).replace(/^http:/, "https:").replace(/\/+$/, "");
     return { id: s.id, name: s.name, url };
   }
@@ -99,7 +108,7 @@ export class NetlifyClient implements NetlifyApi {
   private async waitFor(siteId: string, id: string, done: (d: DeployJson) => boolean): Promise<DeployJson> {
     const deadline = Date.now() + (this.opts.timeoutMs ?? 5 * 60_000);
     for (;;) {
-      const d = await this.request<DeployJson>("GET", `/sites/${encodeURIComponent(siteId)}/deploys/${encodeURIComponent(id)}`);
+      const d = await this.request<DeployJson>("GET", `/sites/${encodeURIComponent(netlifySiteRef(siteId))}/deploys/${encodeURIComponent(id)}`);
       if (d.state === "error") throw new NetlifyError(`Netlify deploy failed: ${d.error_message || "unknown error"}`);
       if (done(d)) return d;
       if (Date.now() > deadline) throw new NetlifyError(`Timed out waiting for the Netlify deploy (state: ${d.state ?? "unknown"}).`);
@@ -115,7 +124,7 @@ export class NetlifyClient implements NetlifyApi {
       manifest[f.path] = h;
       byHash.set(h, f);
     }
-    const created = await this.request<DeployJson>("POST", `/sites/${encodeURIComponent(siteId)}/deploys`, { files: manifest, async: true, draft: false });
+    const created = await this.request<DeployJson>("POST", `/sites/${encodeURIComponent(netlifySiteRef(siteId))}/deploys`, { files: manifest, async: true, draft: false });
     // Async deploys start as "preparing" while Netlify builds the upload manifest.
     const prepared = created.state && created.state !== "preparing" && created.state !== "new"
       ? created

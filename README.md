@@ -59,12 +59,11 @@ admin/                React admin (React Router, one lazily loaded chunk per pag
 ```
 
 ### Template system
-A theme is JSON only: colors, fonts (from a fixed list), type scale, radius, card style, density, header style (`left | centered | split | minimal | bold-band`), home layout (`grid | list | magazine | cards | minimal`), article layout (`classic | wide | sidebar` with a table of contents), hero, background texture, nav and footer. `render.ts` turns that into CSS variables and modifier classes on the same markup. The AI never writes HTML or CSS. Its output is checked against a schema and out-of-range values are clamped, so a bad generation cannot break a site.
+A theme is JSON only: colors, fonts (from a fixed list), type scale, radius, card style, density, header style (`left | centered | split | minimal | bold-band`), home layout (`grid | list | magazine | cards | minimal`), article layout (`classic | wide | sidebar` with a table of contents), hero, background texture, nav and footer. `render.ts` turns that into CSS variables and modifier classes on the same markup. The AI never writes HTML or CSS. Its output is checked against a schema and out-of-range values are clamped, so a bad generation cannot break a site. AI themes are always saved, never applied: someone previews each one and applies it from the Design page.
 
 ### AI policy (per site, Settings page)
 - AI on/off, model, effort, and the lowest role allowed to use AI
 - **Allow AI to publish articles directly**, plus the lowest role that may request it. When this is off, AI articles go to the *review* queue.
-- **Allow AI themes to be applied immediately**, plus the lowest role. When this is off, themes are saved for someone to preview and apply.
 - Monthly AI article limit, language, default tone and length, and **brand voice** (sent with every request)
 - Monthly AI image limit
 - **SEO**: let the AI fill in missing metadata when an article is published (on by default; it only fills empty fields and never changes a published URL), and a monthly limit on AI SEO jobs. The site's own SEO settings cover the home page description, the content language code (`<html lang>`) and whether search engines may index the site.

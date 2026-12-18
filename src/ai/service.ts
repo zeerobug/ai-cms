@@ -6,7 +6,7 @@ import { blocksToMarkdown } from "../content/blocks.js";
 import { IMAGE_ASPECTS, mediaUrl, sniffImage, type ImageAspect } from "../content/media.js";
 import { cleanMeta, SEO_LIMITS, seoGaps, seoPatch, type SeoMode } from "../content/seo.js";
 import type { ArticleImage, MediaRow, Repo, Tenant } from "../repo.js";
-import { aiArticlePublishDecision, aiThemeApplyDecision, atLeast, parseSettings, type AiProviderName, type Role } from "../tenancy.js";
+import { aiArticlePublishDecision, AI_THEME_SAVED_MESSAGE, atLeast, parseSettings, type AiProviderName, type Role } from "../tenancy.js";
 import { describePalette, parsePalette, type Palette } from "../themes/palette.js";
 import { normalizeTheme } from "../themes/spec.js";
 import { decryptSecret } from "../util/secrets.js";
@@ -42,8 +42,6 @@ export type ArticleJobInput = z.input<typeof ArticleJobInput>;
 
 export const ThemeJobInput = z.object({
   prompt: z.string().trim().min(3).max(MAX_PROMPT_LENGTH),
-  /** Apply to the live site immediately (still subject to site policy). */
-  apply: z.boolean().optional().default(false),
   /** Theme to start from; defaults to the active theme. */
   baseThemeId: z.number().int().optional(),
   /** Also generate a hero image for the home page and switch the hero to the "image" style. */
@@ -439,9 +437,8 @@ export class AiService {
       }
     }
     const themeId = this.repo.createTheme(t.id, spec, "ai", palette ? `${input.prompt}\n\nPalette: ${describePalette(palette)}` : input.prompt);
-    const decision = aiThemeApplyDecision(t.settings, actor.role, input.apply);
-    if (decision.apply) this.repo.activateTheme(t.id, themeId);
-    return { result: { themeId, applied: decision.apply, message: decision.reason + imageNote }, usage };
+    // Never activated here: every AI redesign is previewed and applied by a person.
+    return { result: { themeId, applied: false, message: AI_THEME_SAVED_MESSAGE + imageNote }, usage };
   }
 
   private async runSeo(t: Tenant, provider: AIProvider, input: z.output<typeof SeoJobInput>) {
