@@ -192,7 +192,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:20px}footer a{text-decoration:none}fo
     <div class="links">
       <a href="#features">Features</a><a href="#control">Control</a><a href="#demo">Demo</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a>
     </div>
-    <a class="btn p" href="/admin/signup">Start free trial</a>
+    <a class="btn p" href="https://aicms.iteas.dev/admin/signup">Start free trial</a>
   </nav>
 </header>
 
@@ -204,7 +204,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:20px}footer a{text-decoration:none}fo
       <h1>Your business blog, written, designed and shared for you</h1>
       <p class="lead">Set your topics and brand voice once. AI CMS drafts the articles, adds images, fills in the SEO, publishes on your calendar and posts to LinkedIn, X and Facebook. You stay in control of what goes live.</p>
       <div class="cta">
-        <a class="btn p" href="/admin/signup">Try it free for 14 days</a>
+        <a class="btn p" href="https://aicms.iteas.dev/admin/signup">Try it free for 14 days</a>
         <a class="btn s" href="#pricing">See pricing</a>
       </div>
       <small>Plans from €99 a month. No card needed for the trial.</small>
@@ -356,7 +356,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:20px}footer a{text-decoration:none}fo
     <h2>Start publishing this week</h2>
     <p class="lead">Try Growth free for 14 days. Or let us set it all up for you with the €390 launch package.</p>
     <div class="cta">
-      <a class="btn p" href="/admin/signup">Start free trial</a>
+      <a class="btn p" href="https://aicms.iteas.dev/admin/signup">Start free trial</a>
       <a class="btn s" href="#pricing">Compare plans</a>
     </div>
   </div>
@@ -367,7 +367,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:20px}footer a{text-decoration:none}fo
 <footer>
   <div class="wrap">
     <span>© 2026 AI CMS</span>
-    <nav aria-label="Footer"><a href="#features">Features</a><a href="#demo">Demo</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><a href="/admin/login">Log in</a></nav>
+    <nav aria-label="Footer"><a href="#features">Features</a><a href="#demo">Demo</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><a href="https://aicms.iteas.dev/admin/login">Log in</a></nav>
   </div>
 </footer>
 
@@ -444,7 +444,7 @@ const draw = () => {
       <div class="price"><b>${eur(yearly ? Math.round(p.year / 12) : p.month)}</b><span>/ month</span></div>
       <div class="sub">${yearly ? `${eur(p.year)} billed yearly, you save ${eur(p.month * 12 - p.year)}` : "Billed monthly, excl. VAT"}</div>
       <ul>${p.points.map(x => `<li>${x}</li>`).join("")}</ul>
-      <a class="btn ${p.highlight ? "p" : "s"}" href="/admin/signup">${p.highlight ? "Start free trial" : "Choose " + p.name}</a>
+      <a class="btn ${p.highlight ? "p" : "s"}" href="https://aicms.iteas.dev/admin/signup">${p.highlight ? "Start free trial" : "Choose " + p.name}</a>
     </div>`).join("");
   $("bm").setAttribute("aria-pressed", !yearly);
   $("by").setAttribute("aria-pressed", yearly);
