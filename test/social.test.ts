@@ -6,7 +6,7 @@ import { createApp } from "../src/app.js";
 import { hashPassword } from "../src/auth.js";
 import { markdownToBlocks } from "../src/content/blocks.js";
 import { openDb } from "../src/db.js";
-import { composePost, composeXPost, hashtags, xLength, httpPoster, oauth1Header, type SocialPoster } from "../src/social/networks.js";
+import { composePost, composeXPost, hashtags, xLength, httpPoster, oauth1Header, xAuthorizeUrl, X_TOKEN_URL, type SocialPoster } from "../src/social/networks.js";
 
 const article = { title: "Hello world", summary: "A short summary.", tags: ["news", "c#", "big data"] };
 
@@ -78,6 +78,9 @@ test("httpPoster: request shapes and error messages", async () => {
   assert.equal(x.url, "https://x.com/i/status/42");
   assert.match((calls[1].init.headers as Record<string, string>).authorization, /^OAuth /);
   assert.deepEqual(JSON.parse(String(calls[1].init.body)), { text: post.text });
+  // OAuth 2.0 credentials post with the bearer token (and the next call indexes shift by one).
+  await httpPoster(reply(Response.json({ data: { id: "45" } }, { status: 201 })))("x", { x: { clientId: "cid", clientSecret: "cs", accessToken: "bearer-tok" } }, ids, post);
+  assert.equal((calls.pop()!.init.headers as Record<string, string>).authorization, "Bearer bearer-tok");
 
   // With a picture: upload first (multipart), then attach its id to the post; a failed upload still posts the text.
   const seq = [Response.json({ data: { id: "m1" } }), Response.json({ data: { id: "43" } }, { status: 201 })];
@@ -106,6 +109,14 @@ test("httpPoster: request shapes and error messages", async () => {
   );
 });
 
+test("xAuthorizeUrl: PKCE S256 with the posting and refresh scopes", () => {
+  const u = new URL(xAuthorizeUrl("cid", "https://cms.example/admin/api/social/x/callback", "st", "ch"));
+  assert.equal(u.origin + u.pathname, "https://x.com/i/oauth2/authorize");
+  assert.equal(u.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(u.searchParams.get("redirect_uri"), "https://cms.example/admin/api/social/x/callback");
+  assert.deepEqual(u.searchParams.get("scope")!.split(" ").sort(), ["media.write", "offline.access", "tweet.read", "tweet.write", "users.read"]);
+});
+
 // ---- through the admin API ------------------------------------------------------------
 
 const sent: { network: string; text: string; url: string; creds: unknown }[] = [];
@@ -119,7 +130,21 @@ const poster: SocialPoster = async (network, creds, _ids, post) => {
   sent.push({ network, text: post.text, url: post.url, creds });
   return { id: `${network}-${sent.length}`, url: `https://${network}.example/post/${sent.length}` };
 };
-const { app, repo, social } = createApp({ db: openDb(":memory:"), provider: new MockProvider(), socialPoster: poster, socialDebounceMs: 5 });
+/** Fake X OAuth endpoints: records token requests, hands out numbered tokens. */
+const tokenCalls: { auth: string; body: URLSearchParams }[] = [];
+let tokenFail: string | null = null;
+const xFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+  if (String(url) === X_TOKEN_URL) {
+    const body = new URLSearchParams(String(init!.body));
+    tokenCalls.push({ auth: (init!.headers as Record<string, string>).authorization, body });
+    if (tokenFail) return Response.json({ error: "invalid_request", error_description: tokenFail }, { status: 400 });
+    const n = tokenCalls.length;
+    return Response.json({ token_type: "bearer", access_token: `at-${n}`, refresh_token: `rt-${n}`, expires_in: 7200, scope: "tweet.write" });
+  }
+  if (String(url) === "https://api.x.com/2/users/me") return Response.json({ data: { id: "1", username: "pollup" } });
+  return new Response("unexpected", { status: 500 });
+}) as typeof fetch;
+const { app, repo, social } = createApp({ db: openDb(":memory:"), provider: new MockProvider(), socialPoster: poster, socialFetch: xFetch, socialDebounceMs: 5 });
 const users = {
   owner: repo.createUser("o@s.com", "Owner", hashPassword("pw-owner-1")),
   editor: repo.createUser("e@s.com", "Editor", hashPassword("pw-editor-1")),
@@ -175,7 +200,7 @@ test("social settings: owner configures, secrets are encrypted and never returne
     facebookPageId: "998877",
     creds: {
       linkedin: { token: "li-secret-token" },
-      x: { apiKey: "xk", apiSecret: "xs", accessToken: "xt", accessSecret: "xts" },
+      x: { clientId: "xk", clientSecret: "xs" },
       facebook: { token: "fb-secret-token" },
     },
   });
@@ -189,13 +214,14 @@ test("social settings: owner configures, secrets are encrypted and never returne
   assert.ok(!data.includes("secret-token") && !data.includes('"xk"'), "secrets are never returned");
   const parsed = JSON.parse(data);
   assert.equal(parsed.effectiveSiteUrl, "https://blog.example.com");
-  assert.ok(parsed.networks.every((n: { gap: string | null; enabled: boolean }) => n.enabled && n.gap === null));
+  assert.ok(parsed.networks.every((n: { gap: string | null; enabled: boolean; network: string }) => n.enabled && (n.network === "x" ? /isn't connected/.test(n.gap ?? "") : n.gap === null)));
+  assert.deepEqual(parsed.x, { mode: "oauth2", hasApp: true, connected: false, username: null, callbackUrl: `${base}/admin/api/social/x/callback` });
 
   // Empty fields keep stored values; a partial update merges; clear removes one network.
-  await call("PUT", "/t/soc/social", owner, { networks: ["x"], auto: false, siteUrl: "https://blog.example.com", linkedinAuthor: "urn:li:person:abc123", facebookPageId: "998877", creds: { x: { apiKey: "", apiSecret: "xs2" } }, clear: ["facebook"] });
+  await call("PUT", "/t/soc/social", owner, { networks: ["x"], auto: false, siteUrl: "https://blog.example.com", linkedinAuthor: "urn:li:person:abc123", facebookPageId: "998877", creds: { x: { clientId: "", clientSecret: "xs2" } }, clear: ["facebook"] });
   const { creds } = social.credentials(site.id);
-  assert.equal(creds.x?.apiSecret, "xs2");
-  assert.equal(creds.x?.apiKey, "xk");
+  assert.equal(creds.x?.clientSecret, "xs2");
+  assert.equal(creds.x?.clientId, "xk");
   assert.equal(creds.facebook, undefined);
   assert.equal(creds.linkedin?.token, "li-secret-token");
 
@@ -203,6 +229,73 @@ test("social settings: owner configures, secrets are encrypted and never returne
   const settings = await (await call("GET", "/t/soc/settings", owner)).json();
   assert.equal((await call("PUT", "/t/soc/settings", owner, settings)).status, 200);
   assert.deepEqual(repo.tenantById(site.id)!.settings.social.networks, ["x"]);
+});
+
+test("connect X (OAuth 2.0): authorize URL, callback exchanges the code, only the starter can finish, token refresh before posting", async () => {
+  const owner = await login("o@s.com", "pw-owner-1");
+  const editor = await login("e@s.com", "pw-editor-1");
+  assert.equal((await call("POST", "/t/soc/social/x/connect", editor, {})).status, 403);
+  const start = await call("POST", "/t/soc/social/x/connect", owner, {});
+  assert.equal(start.status, 200);
+  const auth = new URL((await start.json()).url);
+  assert.equal(auth.searchParams.get("client_id"), "xk");
+  const state = auth.searchParams.get("state")!;
+  const callback = (s: { cookie: string } | null, q: Record<string, string>) =>
+    fetch(`${base}/admin/api/social/x/callback?${new URLSearchParams(q)}`, { headers: s ? { cookie: s.cookie } : {}, redirect: "manual" });
+
+  // Not logged in → login page; someone else's state → refused; unknown state → error.
+  assert.equal((await callback(null, { state, code: "c" })).headers.get("location"), "/admin/login");
+  assert.match((await callback(editor, { state, code: "c" })).headers.get("location")!, /^\/admin\/soc\/social\?error=/);
+  assert.match((await callback(owner, { state: "nope", code: "c" })).headers.get("location")!, /^\/admin\/\?error=/);
+  assert.equal(tokenCalls.length, 0);
+
+  const done = await callback(owner, { state, code: "the-code" });
+  assert.equal(done.status, 302);
+  assert.equal(done.headers.get("location"), `/admin/soc/social?${new URLSearchParams({ notice: "X account @pollup connected." })}`);
+  const ex = tokenCalls[0];
+  assert.equal(ex.auth, "Basic " + Buffer.from("xk:xs2").toString("base64"));
+  assert.equal(ex.body.get("grant_type"), "authorization_code");
+  assert.equal(ex.body.get("code"), "the-code");
+  assert.equal(ex.body.get("redirect_uri"), `${base}/admin/api/social/x/callback`);
+  assert.ok((ex.body.get("code_verifier") ?? "").length >= 43);
+  // The state is single-use.
+  assert.match((await callback(owner, { state, code: "again" })).headers.get("location")!, /error=/);
+
+  const data = await (await call("GET", "/t/soc/social", owner)).json();
+  assert.deepEqual({ ...data.x, callbackUrl: undefined }, { mode: "oauth2", hasApp: true, connected: true, username: "pollup", callbackUrl: undefined });
+  assert.ok(!JSON.stringify(data).includes("at-1") && !JSON.stringify(data).includes("rt-1"), "tokens are never returned");
+  assert.equal(data.networks.find((n: { network: string }) => n.network === "x").gap, null);
+
+  // An expired access token is renewed (and the rotated refresh token saved) before posting.
+  const c = social.credentials(site.id).creds;
+  (social as unknown as { writeCreds: (id: number, c: unknown) => void }).writeCreds(site.id, { ...c, x: { ...c.x, expiresAt: Date.now() - 1000 } });
+  await call("PUT", "/t/soc/social", owner, { networks: ["x"], auto: false, siteUrl: "https://blog.example.com", linkedinAuthor: "urn:li:person:abc123", facebookPageId: "998877" });
+  sent.length = 0;
+  const a = publish("Token refresh story");
+  await call("POST", "/t/soc/social/post", owner, { articleId: a, networks: ["x"] });
+  await social.idle();
+  assert.equal(tokenCalls[1].body.get("grant_type"), "refresh_token");
+  assert.equal(tokenCalls[1].body.get("refresh_token"), "rt-1");
+  assert.equal((sent[0].creds as { x: { accessToken: string } }).x.accessToken, "at-2");
+  assert.equal(social.credentials(site.id).creds.x?.refreshToken, "rt-2");
+
+  // A refresh X refuses fails the post with a "connect again" message.
+  const c2 = social.credentials(site.id).creds;
+  (social as unknown as { writeCreds: (id: number, c: unknown) => void }).writeCreds(site.id, { ...c2, x: { ...c2.x, expiresAt: 0 } });
+  tokenFail = "Value passed for the token was invalid.";
+  await call("POST", "/t/soc/social/post", owner, { articleId: a, networks: ["x"] });
+  await social.idle();
+  tokenFail = null;
+  const failed = repo.socialPosts(site.id, 1)[0];
+  assert.equal(failed.status, "failed");
+  assert.match(failed.error ?? "", /connect the X account again.*token was invalid/);
+  (social as unknown as { writeCreds: (id: number, c: unknown) => void }).writeCreds(site.id, c2);
+
+  // New app keys (another Client ID) drop the old tokens.
+  const keep = social.credentials(site.id).creds;
+  social.saveCredentials(site.id, { x: { clientId: "other-app", clientSecret: "s" } });
+  assert.deepEqual(social.credentials(site.id).creds.x, { clientId: "other-app", clientSecret: "s" });
+  (social as unknown as { writeCreds: (id: number, c: unknown) => void }).writeCreds(site.id, keep);
 });
 
 test("share now: posts to chosen networks with the article link; failures are recorded; drafts and unready networks are refused", async () => {
@@ -233,7 +326,7 @@ test("share now: posts to chosen networks with the article link; failures are re
   const fb = data.posts.find((p: { network: string }) => p.network === "facebook");
   assert.equal(fb.status, "failed");
   assert.match(fb.error, /token expired/);
-  assert.equal(data.posts.filter((p: { status: string }) => p.status === "posted").length, 2);
+  assert.equal(data.posts.filter((p: { status: string; articleId: number }) => p.status === "posted" && p.articleId === a).length, 2);
   assert.equal(data.busy, false);
 });
 

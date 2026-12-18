@@ -11,7 +11,13 @@ export const NETWORK_LABELS: Record<SocialNetwork, string> = { linkedin: "Linked
 /** Secret credentials per network (stored encrypted as one JSON blob, see social/service.ts). */
 export interface SocialCreds {
   linkedin?: { token: string };
-  x?: { apiKey: string; apiSecret: string; accessToken: string; accessSecret: string };
+  /**
+   * X uses OAuth 2.0: the app's Client ID/Secret (entered in the admin), then the tokens from "Connect X"
+   * (`accessToken` lasts about 2 hours and is renewed with the rotating `refreshToken`, see `refreshXToken`).
+   * Sites set up before X dropped OAuth 1.0a for new apps may still hold the four 1.0a keys
+   * (`apiKey`, `apiSecret`, `accessToken`, `accessSecret`, no `clientId`); those keep posting as before.
+   */
+  x?: XCreds;
   facebook?: { token: string };
 }
 
@@ -19,13 +25,33 @@ export interface SocialCreds {
 export const CRED_FIELDS: Record<SocialNetwork, { key: string; label: string }[]> = {
   linkedin: [{ key: "token", label: "Access token" }],
   x: [
-    { key: "apiKey", label: "API key (consumer key)" },
-    { key: "apiSecret", label: "API key secret" },
-    { key: "accessToken", label: "Access token" },
-    { key: "accessSecret", label: "Access token secret" },
+    { key: "clientId", label: "Client ID" },
+    { key: "clientSecret", label: "Client Secret" },
   ],
   facebook: [{ key: "token", label: "Page access token" }],
 };
+
+export interface XCreds {
+  clientId?: string;
+  clientSecret?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  /** When `accessToken` expires (ms since epoch). */
+  expiresAt?: number;
+  /** The connected account's @handle, for display. */
+  username?: string;
+  /** Legacy OAuth 1.0a keys (with `accessToken`). */
+  apiKey?: string;
+  apiSecret?: string;
+  accessSecret?: string;
+}
+
+/** Which X sign-in the stored credentials use. */
+export function xAuthMode(c: XCreds | undefined): "oauth2" | "oauth1" | null {
+  if (!c) return null;
+  if (c.clientId) return "oauth2";
+  return c.apiKey && c.apiSecret && c.accessToken && c.accessSecret ? "oauth1" : null;
+}
 
 /** Non-secret settings a network needs besides its credentials. */
 export interface SocialIds {
@@ -35,6 +61,13 @@ export interface SocialIds {
 
 /** Why a network can't post yet, or null when it has everything. */
 export function networkGap(network: SocialNetwork, creds: SocialCreds, ids: SocialIds): string | null {
+  if (network === "x") {
+    const x = creds.x;
+    if (xAuthMode(x) === "oauth1") return null;
+    if (!x?.clientId || !x.clientSecret) return "X credentials are missing (Client ID and Client Secret).";
+    if (!x.refreshToken && !x.accessToken) return "X isn't connected yet: use “Connect X account” in the X settings.";
+    return null;
+  }
   const c = creds[network] as Record<string, string> | undefined;
   if (!c || CRED_FIELDS[network].some((f) => !c[f.key])) return `${NETWORK_LABELS[network]} credentials are missing.`;
   if (network === "linkedin" && !ids.linkedinAuthor) return "LinkedIn needs an author URN (urn:li:person:… or urn:li:organization:…).";
@@ -222,14 +255,99 @@ export function oauth1Header(
   return "OAuth " + Object.keys(params).sort().map((k) => `${pct(k)}="${pct(params[k])}"`).join(", ");
 }
 
+// ---- X OAuth 2.0 (authorization code with PKCE, confidential client) ---------------------
+
+export const X_AUTHORIZE_URL = "https://x.com/i/oauth2/authorize";
+export const X_TOKEN_URL = "https://api.x.com/2/oauth2/token";
+/** Posting needs tweet.write (+ tweet.read, users.read), pictures need media.write, refresh tokens need offline.access. */
+export const X_SCOPES = ["tweet.read", "tweet.write", "users.read", "media.write", "offline.access"];
+
+const b64url = (b: Buffer) => b.toString("base64url");
+/** A PKCE verifier and its S256 challenge. */
+export function pkcePair() {
+  const verifier = b64url(crypto.randomBytes(32));
+  return { verifier, challenge: b64url(crypto.createHash("sha256").update(verifier).digest()) };
+}
+
+export function xAuthorizeUrl(clientId: string, redirectUri: string, state: string, challenge: string) {
+  const q = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    scope: X_SCOPES.join(" "),
+    state,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  });
+  return `${X_AUTHORIZE_URL}?${q}`;
+}
+
+export interface XTokens {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: number;
+}
+
+async function xTokenRequest(f: Fetch, clientId: string, clientSecret: string, body: Record<string, string>, prev?: string): Promise<XTokens> {
+  const res = await f(X_TOKEN_URL, {
+    method: "POST",
+    headers: {
+      authorization: "Basic " + Buffer.from(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`).toString("base64"),
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams(body),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let msg = text.slice(0, 200);
+    try {
+      const j = JSON.parse(text) as { error?: string; error_description?: string };
+      msg = j.error_description ?? j.error ?? msg;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(`X sign-in (${res.status}): ${msg || res.statusText}`.slice(0, 400));
+  }
+  const j = (await res.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
+  if (!j.access_token) throw new Error("X sign-in returned no access token.");
+  return { accessToken: j.access_token, refreshToken: j.refresh_token ?? prev ?? "", expiresAt: Date.now() + (j.expires_in ?? 7200) * 1000 };
+}
+
+/** Trades the code X sent to the callback for tokens. */
+export const exchangeXCode = (f: Fetch, clientId: string, clientSecret: string, code: string, verifier: string, redirectUri: string) =>
+  xTokenRequest(f, clientId, clientSecret, { grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: verifier, client_id: clientId });
+
+/** Renews an access token. X rotates refresh tokens: the old one stops working, so save the new one at once. */
+export const refreshXToken = (f: Fetch, clientId: string, clientSecret: string, refreshToken: string) =>
+  xTokenRequest(f, clientId, clientSecret, { grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId }, refreshToken);
+
+/** The connected account's @handle (best effort: null when X won't say). */
+export async function xUsername(f: Fetch, accessToken: string): Promise<string | null> {
+  try {
+    const res = await f("https://api.x.com/2/users/me", { headers: { authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return null;
+    return ((await res.json()) as { data?: { username?: string } }).data?.username ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The `Authorization` header for an X API call: a bearer token (OAuth 2.0) or an OAuth 1.0a signature. */
+function xAuth(method: string, url: string, c: XCreds) {
+  if (xAuthMode(c) === "oauth1") return oauth1Header(method, url, c as Parameters<typeof oauth1Header>[2]);
+  if (!c.accessToken) throw new Error("X isn't connected.");
+  return `Bearer ${c.accessToken}`;
+}
+
 /** Uploads a picture and returns its media id. A multipart body isn't part of the OAuth 1.0a signature. */
-async function uploadXImage(f: Fetch, c: NonNullable<SocialCreds["x"]>, img: PostImage): Promise<string> {
+async function uploadXImage(f: Fetch, c: XCreds, img: PostImage): Promise<string> {
   const url = "https://api.x.com/2/media/upload";
   const form = new FormData();
   form.set("media_category", "tweet_image");
   form.set("media_type", img.mime);
   form.set("media", new Blob([img.data as BlobPart], { type: img.mime }), "image");
-  const res = await f(url, { method: "POST", headers: { authorization: oauth1Header("POST", url, c) }, body: form, signal: AbortSignal.timeout(60_000) });
+  const res = await f(url, { method: "POST", headers: { authorization: xAuth("POST", url, c) }, body: form, signal: AbortSignal.timeout(60_000) });
   if (!res.ok) return failure(res, "X media upload");
   const j = (await res.json().catch(() => null)) as { data?: { id?: string }; media_id_string?: string } | null;
   const id = j?.data?.id ?? j?.media_id_string;
@@ -237,7 +355,7 @@ async function uploadXImage(f: Fetch, c: NonNullable<SocialCreds["x"]>, img: Pos
   return id;
 }
 
-async function postX(f: Fetch, c: NonNullable<SocialCreds["x"]>, p: PostContent): Promise<PostResult> {
+async function postX(f: Fetch, c: XCreds, p: PostContent): Promise<PostResult> {
   const url = "https://api.x.com/2/tweets";
   let mediaId: string | null = null;
   let note: string | undefined;
@@ -252,7 +370,7 @@ async function postX(f: Fetch, c: NonNullable<SocialCreds["x"]>, p: PostContent)
   }
   const res = await f(url, {
     method: "POST",
-    headers: { authorization: oauth1Header("POST", url, c), "content-type": "application/json" },
+    headers: { authorization: xAuth("POST", url, c), "content-type": "application/json" },
     body: JSON.stringify({ text: p.text, ...(mediaId ? { media: { media_ids: [mediaId] } } : {}) }),
     signal: AbortSignal.timeout(30_000),
   });

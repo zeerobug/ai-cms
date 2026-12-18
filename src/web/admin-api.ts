@@ -140,8 +140,9 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
     res.locals.csrf = csrfFor(sid);
   }
 
-  // Everything below requires a logged-in user.
-  r.use((_req, res, next) => (res.locals.user ? next() : next(new HttpError(401, "Not logged in."))));
+  // Everything below requires a logged-in user. The X sign-in callback is a browser navigation: it
+  // checks for itself and sends a logged-out person to the login page instead of answering JSON.
+  r.use((req, res, next) => (res.locals.user || (req.method === "GET" && req.path === "/social/x/callback") ? next() : next(new HttpError(401, "Not logged in."))));
 
   r.put("/password", (req, res) => {
     const user = res.locals.user!;
@@ -776,7 +777,10 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
 
   // ---- social sharing (LinkedIn, X, Facebook) ----------------------------------
 
-  const socialData = (res: Response): SocialData => {
+  /** Where X sends people back after "Connect X" (enter it in the X app's settings as the callback URL). */
+  const xCallbackUrl = (req: Request) => `${req.protocol}://${req.get("host")}/admin/api/social/x/callback`;
+
+  const socialData = (req: Request, res: Response): SocialData => {
     const tn = tenantOf(res);
     const { creds, unreadable } = social.credentials(tn.id);
     const s = tn.settings.social;
@@ -793,6 +797,7 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
       linkedinAuthor: s.linkedinAuthor,
       facebookPageId: s.facebookPageId,
       effectiveSiteUrl: social.siteRoot(tn),
+      x: { ...social.xStatus(tn.id), callbackUrl: xCallbackUrl(req) },
       unreadable,
       busy: social.isBusy(tn.id) || repo.socialPosts(tn.id, 30).some((p) => p.status === "posting"),
       canConfigure: can(roleOf(res), "settings.manage"),
@@ -814,7 +819,36 @@ export function adminApiRouter(repo: Repo, ai: AiService, publish: PublishServic
   const networkList = (v: unknown): SocialNetwork[] =>
     SOCIAL_NETWORKS.filter((n) => Array.isArray(v) && v.includes(n));
 
-  t.get("/social", need("article.publish"), (_req, res) => void res.json(socialData(res)));
+  t.get("/social", need("article.publish"), (req, res) => void res.json(socialData(req, res)));
+
+  // "Connect X": the browser goes to X, which sends it back to /social/x/callback below.
+  t.post("/social/x/connect", need("settings.manage"), (req, res) => {
+    res.json({ url: social.beginXConnect(tenantOf(res), res.locals.user!.id, xCallbackUrl(req)) });
+  });
+
+  // X sends the person back here (a browser navigation, so this redirects to the Social page instead of answering JSON).
+  r.get("/social/x/callback", async (req, res) => {
+    const state = str(req.query.state);
+    const pending = social.xConnectTenant(state);
+    const slug = pending === null ? null : (repo.tenantById(pending)?.slug ?? null);
+    const back = (kind: "notice" | "error", msg: string) =>
+      res.redirect(`/admin/${slug ? `${encodeURIComponent(slug)}/social` : ""}?${new URLSearchParams({ [kind]: msg })}`);
+    const user = res.locals.user;
+    if (!user) return void res.redirect("/admin/login");
+    if (pending === null) return back("error", "This X sign-in link has expired. Click “Connect X account” again.");
+    const role = repo.roleFor(user.id, pending);
+    if (!role || !can(role, "settings.manage")) return back("error", "Your role can't connect X for this site.");
+    if (req.query.error) {
+      social.cancelXConnect(state);
+      return back("error", req.query.error === "access_denied" ? "X sign-in was cancelled." : `X sign-in failed: ${str(req.query.error_description) || str(req.query.error)}`.slice(0, 300));
+    }
+    try {
+      const { username } = await social.finishXConnect(state, str(req.query.code), user.id);
+      back("notice", username ? `X account @${username} connected.` : "X account connected.");
+    } catch (e) {
+      back("error", e instanceof Error ? e.message : String(e));
+    }
+  });
 
   t.put("/social", need("settings.manage"), (req, res) => {
     const tn = tenantOf(res);
