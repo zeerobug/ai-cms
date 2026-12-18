@@ -20,6 +20,7 @@ import { config } from "../src/config.js";
 import { decryptSecret, encryptSecret, maskSecret } from "../src/util/secrets.js";
 import { raw } from "../src/util/html.js";
 import { DEFAULT_THEME, normalizeTheme, PRESETS, ThemeSpecSchema } from "../src/themes/spec.js";
+import { netlifySiteRef } from "../src/publish/netlify.js";
 
 test("markdown round-trips through blocks", () => {
   const md = `Intro with **bold** and a [link](https://example.com).
@@ -468,4 +469,10 @@ test("Google tag: only valid IDs are accepted and rendered, never in previews", 
   assert.ok(!renderHome({ ...site, gtagId: "" }, DEFAULT_THEME, []).includes("gtag"));
   assert.ok(!renderHome({ ...site, gtagId: "x');evil()//" }, DEFAULT_THEME, []).includes("evil"));
   assert.ok(!renderHome(site, DEFAULT_THEME, [], { preview: raw("<b>p</b>") }).includes("gtag"));
+});
+
+test("netlifySiteRef turns a bare site name into its netlify.app domain", () => {
+  assert.equal(netlifySiteRef("my-blog"), "my-blog.netlify.app");
+  assert.equal(netlifySiteRef("my-blog.netlify.app"), "my-blog.netlify.app");
+  assert.equal(netlifySiteRef("8e0c0805-2815-4903-9bb1-fe5e9e1895af"), "8e0c0805-2815-4903-9bb1-fe5e9e1895af");
 });

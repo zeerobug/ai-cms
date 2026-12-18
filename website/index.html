@@ -314,6 +314,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:20px}footer a{text-decoration:none}fo
     </div>
     <div class="plans" id="plans"></div>
     <div class="tablewrap"><table id="cmp"></table></div>
+    <p class="note">* Netlify's free plan is enough for most blogs. You connect your own account with a Netlify access token: <a href="/docs/netlify-token/">how to create an account and get a token</a>.</p>
     <div class="extras">
       <div class="box">
         <h3>Add-ons</h3>
@@ -326,7 +327,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:20px}footer a{text-decoration:none}fo
           <li><b>Billing:</b> monthly, or yearly with two months free.</li>
           <li><b>Commitment:</b> none on monthly. Access runs to the end of the paid period.</li>
           <li><b>Unused quota</b> does not roll over to the next month.</li>
-          <li><b>Your content stays yours,</b> and exports as a static site.</li>
+          <li><b>Your content stays yours.</b> On Growth and Business it is published as a static site to your own Netlify account, which needs a Netlify access token (<a href="/docs/netlify-token/">how to get one</a>).</li>
         </ul>
       </div>
     </div>
@@ -344,8 +345,8 @@ footer nav{display:flex;flex-wrap:wrap;gap:20px}footer a{text-decoration:none}fo
       <details><summary>Can AI publish something I haven't seen?</summary><p>Only if you allow it. Each site chooses whether AI articles go live directly or wait for review, and which role (author, editor or owner) may auto-publish. The default is review.</p></details>
       <details><summary>Can the AI break my site's design?</summary><p>No. The AI never writes HTML or CSS. It picks colours, fonts and layouts from a fixed, tested template system, and every redesign is previewed before it goes live.</p></details>
       <details><summary>Which AI models do you use?</summary><p>Articles, SEO and design are written by Claude from Anthropic by default; images come from OpenAI's image model. On Business you can plug in your own Anthropic or OpenAI key.</p></details>
-      <details><summary>Can I use my own domain?</summary><p>Yes. Every plan gets a free subdomain or your own domain with HTTPS. Growth and Business can also publish the site as static files on Netlify.</p></details>
-      <details><summary>What happens to my content if I leave?</summary><p>It's yours. You can export the whole site as static HTML, with its images, at any time.</p></details>
+      <details><summary>Can I use my own domain?</summary><p>Yes. Every plan gets a free subdomain or your own domain with HTTPS. Growth and Business can also publish the site as static files to your own Netlify account. For that you create a free Netlify account and give AI CMS a Netlify access token (<a href="/docs/netlify-token/">step-by-step guide</a>).</p></details>
+      <details><summary>What happens to my content if I leave?</summary><p>It's yours. With static publishing on, the whole site, with its images, is kept as static HTML in your own Netlify account, and it stays there if you leave. This needs your own Netlify access token (<a href="/docs/netlify-token/">here's how to get one</a>).</p></details>
       <details><summary>Can I still write articles myself?</summary><p>Of course. There's a Markdown editor with a live preview, and you can ask the AI to improve the SEO of anything you wrote.</p></details>
     </div>
   </div>
@@ -367,7 +368,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:20px}footer a{text-decoration:none}fo
 <footer>
   <div class="wrap">
     <span>© 2026 AI CMS</span>
-    <nav aria-label="Footer"><a href="#features">Features</a><a href="#demo">Demo</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><a href="https://aicms.iteas.dev/admin/login">Log in</a></nav>
+    <nav aria-label="Footer"><a href="#features">Features</a><a href="#demo">Demo</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><a href="/docs/netlify-token/">Netlify guide</a><a href="https://aicms.iteas.dev/admin/login">Log in</a></nav>
   </div>
 </footer>
 
@@ -378,7 +379,7 @@ const PLANS = [
   { name: "Starter", for: "One business getting started", month: 99, year: 990,
     points: ["8 AI articles a month", "20 AI images a month", "1 site, 3 team members", "Posts to LinkedIn", "Email support, 2 business days"] },
   { name: "Growth", for: "A business publishing every week", month: 169, year: 1690, highlight: true,
-    points: ["20 AI articles a month", "60 AI images a month", "1 site, 10 team members", "Posts to LinkedIn, X and Facebook", "Recurring calendar topics", "Static hosting on Netlify"] },
+    points: ["20 AI articles a month", "60 AI images a month", "1 site, 10 team members", "Posts to LinkedIn, X and Facebook", "Recurring calendar topics", "Static hosting on your Netlify account"] },
   { name: "Business", for: "Agencies and multi-brand businesses", month: 249, year: 2490,
     points: ["50 AI articles a month, shared", "150 AI images a month", "3 sites, unlimited team", "All three social networks", "REST API and your own AI key", "Priority support and a monthly call"] },
 ];
@@ -390,7 +391,7 @@ const ROWS = [
   ["AI SEO jobs / month", "50", "200", "Unlimited"],
   ["Social networks", "LinkedIn", "LinkedIn, X, Facebook", "LinkedIn, X, Facebook"],
   ["Publication calendar", "Manual entries", "+ recurring topics", "+ recurring topics"],
-  ["Static hosting on Netlify", "–", "✓", "✓"],
+  ["Static hosting on your Netlify account*", "–", "✓", "✓"],
   ["REST API access", "–", "–", "✓"],
   ["Use your own AI key", "–", "–", "✓"],
   ["AI design, SEO, custom domain", "✓", "✓", "✓"],
