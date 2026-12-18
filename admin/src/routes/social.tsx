@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useLoaderData, useRevalidator, type LoaderFunctionArgs } from "react-router";
+import { useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs } from "react-router";
 import type { SocialData, SocialInput, SocialNetwork, SocialShareInput } from "../../../src/web/admin-types";
 import { api, load, tapi } from "../api";
 import { checked, field, StatusBadge, useAction, useFlash, useTenant } from "../ui";
@@ -10,6 +10,18 @@ export function Component() {
   const d = useLoaderData() as SocialData;
   const tenant = useTenant();
   const { revalidate, state } = useRevalidator();
+  const { notify, fail } = useFlash();
+  const [params, setParams] = useSearchParams();
+
+  // Back from "Connect X": the server redirects here with ?notice=… or ?error=…
+  useEffect(() => {
+    const notice = params.get("notice");
+    const error = params.get("error");
+    if (!notice && !error) return;
+    if (notice) notify(notice);
+    if (error) fail(error);
+    setParams({}, { replace: true });
+  }, [params]);
 
   // While a post is going out, refresh every few seconds to show its outcome.
   useEffect(() => {
@@ -119,7 +131,7 @@ function ShareForm({ d }: { d: SocialData }) {
 
 const HELP: Record<SocialNetwork, string> = {
   linkedin: "A member access token with the w_member_social scope (or w_organization_social for a company page), from your LinkedIn developer app. LinkedIn tokens expire after about 60 days.",
-  x: "From your app in the X developer portal: API key and secret, plus an access token and secret with Read and Write permission. These don't expire.",
+  x: "From your app in the X developer portal (Keys and tokens → OAuth 2.0 Client ID and Client Secret). In the app's User authentication settings, turn on OAuth 2.0 with Read and write permission, type “Web App” (confidential client), and add the callback URL below. Save, then connect the X account the posts should come from.",
   facebook: "A Page access token (pages_manage_posts) for the Page below. A long-lived Page token doesn't expire.",
 };
 
@@ -179,6 +191,7 @@ function SocialForm({ d }: { d: SocialData }) {
               </div>
             ))}
           </div>
+          {n.network === "x" && <XConnect d={d} />}
           {n.fields.some((f) => f.stored) && <label className="check"><input type="checkbox" name={`clear-${n.network}`} /> Remove the stored credentials</label>}
         </fieldset>
       ))}
@@ -191,5 +204,38 @@ function SocialForm({ d }: { d: SocialData }) {
       </p>
       <p><button disabled={busy}>Save social settings</button></p>
     </form>
+  );
+}
+
+/** X's OAuth 2.0 sign-in: the callback URL to register, the connected account, and the "Connect X account" button. */
+function XConnect({ d }: { d: SocialData }) {
+  const tenant = useTenant();
+  const [busy, run] = useAction();
+  const x = d.x;
+  const connect = () =>
+    run(async () => {
+      const { url } = await api<{ url: string }>(`${tapi(tenant.slug)}/social/x/connect`, { body: {} });
+      window.location.assign(url);
+    });
+  return (
+    <div style={{ marginTop: 8 }}>
+      <label>Callback URL <span className="muted">(add it in the X app, exactly as shown)</span></label>
+      <input readOnly value={x.callbackUrl} onFocus={(e) => e.currentTarget.select()} />
+      <p>
+        {x.mode === "oauth1" ? (
+          <span className="muted">Posting with the older OAuth 1.0a keys. Enter an OAuth 2.0 Client ID and Secret to switch.</span>
+        ) : x.connected ? (
+          <span>Connected{x.username ? <> as <strong>@{x.username}</strong></> : null}. </span>
+        ) : (
+          <span className="muted">No X account connected. </span>
+        )}
+        {x.mode !== "oauth1" && (
+          <button type="button" disabled={busy || !x.hasApp} onClick={connect} title={x.hasApp ? undefined : "Save the Client ID and Client Secret first"}>
+            {x.connected ? "Reconnect X account" : "Connect X account"}
+          </button>
+        )}
+        {!x.hasApp && x.mode !== "oauth1" && <span className="muted"> Save the Client ID and Client Secret first.</span>}
+      </p>
+    </div>
   );
 }

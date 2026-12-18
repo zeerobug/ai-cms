@@ -351,6 +351,16 @@ export interface SocialData {
   facebookPageId: string;
   /** Where articles are linked from (the setting, the static site, custom domain…), or null if the site has no public address. */
   effectiveSiteUrl: string | null;
+  /** The X sign-in: OAuth 2.0 ("Connect X" with the app's Client ID/Secret) or legacy OAuth 1.0a keys. */
+  x: {
+    mode: "oauth2" | "oauth1" | null;
+    /** The Client ID and Client Secret are stored. */
+    hasApp: boolean;
+    connected: boolean;
+    username: string | null;
+    /** The callback URL to register in the X app. */
+    callbackUrl: string;
+  };
   /** Credentials are stored but can't be decrypted. */
   unreadable: boolean;
   /** Something is scheduled or posting. */

@@ -22,12 +22,13 @@ import { hostTenant, pathTenant, siteRouter } from "./web/site.js";
  * @param opts.netlify builds the Netlify client for static publishing (fakes in tests).
  * @param opts.publishDebounceMs delay before an automatic static deploy after a change (default 10 s).
  * @param opts.socialPoster publishes posts to LinkedIn / X / Facebook (fakes in tests).
+ * @param opts.socialFetch fetch for X's OAuth token endpoints (fakes in tests).
  * @param opts.socialDebounceMs delay before automatic social posts after a change (default 15 s).
  * @param opts.mailer sends calendar emails (fakes in tests; null = no email). Defaults to SMTP_URL.
  * The calendar scheduler only runs once `calendar.start()` is called (server.ts does).
  */
 export function createApp(
-  opts: { db?: DB; provider?: AIProvider; providerFactory?: ProviderFactory; adminUi?: RequestHandler; netlify?: NetlifyFactory; publishDebounceMs?: number; socialPoster?: SocialPoster; socialDebounceMs?: number; mailer?: Mailer | null } = {},
+  opts: { db?: DB; provider?: AIProvider; providerFactory?: ProviderFactory; adminUi?: RequestHandler; netlify?: NetlifyFactory; publishDebounceMs?: number; socialPoster?: SocialPoster; socialFetch?: typeof fetch; socialDebounceMs?: number; mailer?: Mailer | null } = {},
 ) {
   const db = opts.db ?? openDb();
   const repo = new Repo(db);
@@ -38,6 +39,7 @@ export function createApp(
   // Social posts link to the public site, so they wait for a pending static deploy (at most 5 minutes).
   const social = new SocialService(repo, opts.socialPoster ?? httpPoster(), {
     debounceMs: opts.socialDebounceMs,
+    fetch: opts.socialFetch,
     compose: (t, articleId, maxChars) => ai.socialCopy(t, articleId, maxChars),
     settle: async (tenantId) => {
       for (let i = 0; i < 300 && publish.isBusy(tenantId); i++) await new Promise((r) => setTimeout(r, 1000));
