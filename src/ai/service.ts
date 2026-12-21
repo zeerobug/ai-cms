@@ -5,6 +5,7 @@ import { config } from "../config.js";
 import { blocksToMarkdown } from "../content/blocks.js";
 import { IMAGE_ASPECTS, mediaUrl, sniffImage, type ImageAspect } from "../content/media.js";
 import { cleanMeta, SEO_LIMITS, seoGaps, seoPatch, type SeoMode } from "../content/seo.js";
+import type { BillingService } from "../billing/service.js";
 import type { ArticleImage, MediaRow, Repo, Tenant } from "../repo.js";
 import { aiArticlePublishDecision, aiThemeApplyDecision, atLeast, parseSettings, type AiProviderName, type Role } from "../tenancy.js";
 import { describePalette, parsePalette, type Palette } from "../themes/palette.js";
@@ -112,6 +113,8 @@ export function createProvider(): AIProvider {
  */
 export class AiService {
   private running = new Map<number, Promise<void>>();
+  /** Plan limits (set by createApp); checked on every AI request on top of the site's own limits. */
+  billing?: BillingService;
 
   /**
    * @param provider platform default provider (used by tenants whose provider setting is "default")
@@ -167,6 +170,7 @@ export class AiService {
   }
 
   private assertImageQuota(t: Tenant) {
+    this.billing?.assertAi(t, "image");
     const limit = t.settings.ai.images.monthlyLimit;
     if (limit > 0 && this.repo.aiImagesThisMonth(t.id) >= limit) throw new PolicyError(`Monthly AI image limit (${limit}) reached.`, 429);
   }
@@ -205,6 +209,7 @@ export class AiService {
   requestArticle(t: Tenant, actor: Actor, rawInput: ArticleJobInput): number {
     this.assertCanGenerate(t, actor);
     const input = ArticleJobInput.parse(rawInput);
+    this.billing?.assertAi(t, "article");
     const limit = t.settings.ai.articles.monthlyLimit;
     if (limit > 0 && this.repo.aiArticlesThisMonth(t.id) >= limit)
       throw new PolicyError(`Monthly AI article limit (${limit}) reached.`, 429);
@@ -217,6 +222,7 @@ export class AiService {
   requestTheme(t: Tenant, actor: Actor, rawInput: ThemeJobInput): number {
     this.assertCanGenerate(t, actor);
     const { palette: rawPalette, ...input } = ThemeJobInput.parse(rawInput);
+    this.billing?.assertAi(t, "theme");
     let palette: Palette | undefined;
     if (rawPalette !== undefined && (typeof rawPalette !== "string" || rawPalette.trim())) {
       palette = parsePalette(rawPalette);
@@ -229,6 +235,7 @@ export class AiService {
   }
 
   private assertSeoQuota(t: Tenant) {
+    this.billing?.assertAi(t, "seo");
     const limit = t.settings.ai.seo.monthlyLimit;
     if (limit > 0 && this.repo.aiJobsThisMonth(t.id, "seo") >= limit) throw new PolicyError(`Monthly AI SEO limit (${limit}) reached.`, 429);
   }

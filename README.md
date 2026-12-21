@@ -106,6 +106,22 @@ curl -X POST localhost:3000/api/v1/ai/articles?wait=1 \
 Articles accept `imageUrl`/`imageAlt` (a cover image) and `seoTitle`/`seoDescription`. AI article requests accept `"coverImage": true`, and AI theme requests accept `"heroImage": true`.
 Endpoints: `GET/POST /api/v1/articles`, `GET /api/v1/articles/:id`, `POST /api/v1/ai/articles`, `POST /api/v1/ai/themes`, `POST /api/v1/ai/seo` (`{"target":"article","articleId":1}`, `{"target":"articles"}` or `{"target":"site"}`), `GET /api/v1/jobs/:id`. Without `?wait=1`, a request returns `202` with a job to poll.
 
+### Billing (Stripe)
+Billing is off until `STRIPE_SECRET_KEY` is set. With it on:
+
+- A new user's first site starts a **14-day free trial** of Growth, with no card and 5 AI articles in total.
+- The user who creates sites pays for them. Plans (Starter €99, Growth €169, Business €249 a month, or 10× that per year, excl. VAT) are in `src/billing/plans.ts`. AI quotas are shared by all of a user's sites, on top of each site's own limits in Settings.
+- When the trial or subscription ends, AI requests return `402` and no new sites can be created. Public sites keep working.
+- Sites created while billing was off, and sites of superadmins, aren't limited.
+
+Setup, in test mode first:
+
+1. Put `STRIPE_SECRET_KEY=sk_test_…` in `.env` and run `pnpm stripe:setup --webhook-url https://<your cms>/billing/webhook`. It creates one product per plan with monthly and yearly prices (found by lookup key, e.g. `aicms_growth_monthly`) and the webhook endpoint, and prints `STRIPE_WEBHOOK_SECRET`. Locally, use `stripe listen --forward-to localhost:3000/billing/webhook` instead.
+2. In the Stripe dashboard, under Settings › Billing › Customer portal, allow customers to switch plans between the three AICMS products, cancel, and update their card.
+3. Optional: turn on Stripe Tax and set `STRIPE_AUTOMATIC_TAX=true` so VAT is added at checkout.
+
+Users manage their plan on the admin's **Billing** page (Stripe Checkout to subscribe, the Stripe customer portal for everything else).
+
 ## Tests
 ```bash
 npm test          # unit + HTTP integration tests (mock AI and a fake Claude client; no network)

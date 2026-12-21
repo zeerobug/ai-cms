@@ -25,6 +25,8 @@ export interface TenantRow {
   publish_token: string | null;
   /** Encrypted JSON of social network credentials. Never leaves the repo/social service. */
   social_creds: string | null;
+  /** The user whose plan covers this site (null = not billed). */
+  billing_user_id: number | null;
 }
 export interface Tenant extends Omit<TenantRow, "settings" | "ai_api_key" | "publish_token" | "social_creds"> {
   settings: TenantSettings;
@@ -32,6 +34,18 @@ export interface Tenant extends Omit<TenantRow, "settings" | "ai_api_key" | "pub
   hasAiKey: boolean;
   /** Whether the tenant has a hosting-provider token stored for static publishing. */
   hasPublishToken: boolean;
+}
+export interface BillingAccountRow {
+  user_id: number;
+  plan: string;
+  interval: string | null;
+  status: string;
+  trial_ends_at: string | null;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  period_end: string | null;
+  cancel_at: string | null;
+  updated_at: string;
 }
 export interface UserRow {
   id: number;
@@ -237,9 +251,17 @@ export class Repo {
     return this.hydrate(one<TenantRow>(this.db, "SELECT * FROM tenants WHERE id = ?", id));
   }
 
-  createTenant(input: { slug: string; name: string; tagline?: string; ownerId?: number }): Tenant {
+  /** @param input.billingUserId the user whose plan covers the site (omit for sites that aren't billed). */
+  createTenant(input: { slug: string; name: string; tagline?: string; ownerId?: number; billingUserId?: number }): Tenant {
     const slug = slugify(input.slug);
-    const r = run(this.db, "INSERT INTO tenants (slug, name, tagline) VALUES (?, ?, ?)", slug, input.name, input.tagline ?? "");
+    const r = run(
+      this.db,
+      "INSERT INTO tenants (slug, name, tagline, billing_user_id) VALUES (?, ?, ?, ?)",
+      slug,
+      input.name,
+      input.tagline ?? "",
+      input.billingUserId ?? null,
+    );
     const tenantId = Number(r.lastInsertRowid);
     // Seed every tenant with the preset themes; first preset is active.
     let first: number | null = null;
@@ -294,10 +316,97 @@ export class Repo {
     run(this.db, "UPDATE tenants SET social_creds = ? WHERE id = ?", encrypted, tenantId);
   }
 
+  // ---- billing -------------------------------------------------------------
+
+  billingAccount(userId: number) {
+    return one<BillingAccountRow>(this.db, "SELECT * FROM billing_accounts WHERE user_id = ?", userId);
+  }
+  billingAccountByCustomer(customerId: string) {
+    return one<BillingAccountRow>(this.db, "SELECT * FROM billing_accounts WHERE stripe_customer_id = ?", customerId);
+  }
+  startTrial(userId: number, plan: string, endsAt: string) {
+    run(
+      this.db,
+      "INSERT INTO billing_accounts (user_id, plan, status, trial_ends_at) VALUES (?, ?, 'trial', ?) ON CONFLICT(user_id) DO NOTHING",
+      userId,
+      plan,
+      endsAt,
+    );
+  }
+  setStripeCustomer(userId: number, customerId: string) {
+    run(
+      this.db,
+      "INSERT INTO billing_accounts (user_id, plan, status, stripe_customer_id) VALUES (?, 'growth', 'expired', ?) ON CONFLICT(user_id) DO UPDATE SET stripe_customer_id = excluded.stripe_customer_id, updated_at = datetime('now')",
+      userId,
+      customerId,
+    );
+  }
+  /** Stores the state of the account's Stripe subscription (from a webhook). */
+  saveSubscription(userId: number, s: { plan: string; interval: string; status: string; customerId: string; subscriptionId: string; periodEnd: string | null; cancelAt: string | null }) {
+    run(
+      this.db,
+      `INSERT INTO billing_accounts (user_id, plan, interval, status, stripe_customer_id, stripe_subscription_id, period_end, cancel_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET plan = excluded.plan, interval = excluded.interval, status = excluded.status,
+         stripe_customer_id = excluded.stripe_customer_id, stripe_subscription_id = excluded.stripe_subscription_id,
+         period_end = excluded.period_end, cancel_at = excluded.cancel_at, updated_at = datetime('now')`,
+      userId,
+      s.plan,
+      s.interval,
+      s.status,
+      s.customerId,
+      s.subscriptionId,
+      s.periodEnd,
+      s.cancelAt,
+    );
+  }
+  /** Records a webhook event; false if it was already handled. */
+  recordBillingEvent(id: string, type: string) {
+    return run(this.db, "INSERT INTO billing_events (id, type) VALUES (?, ?) ON CONFLICT(id) DO NOTHING", id, type).changes > 0;
+  }
+  forgetBillingEvent(id: string) {
+    run(this.db, "DELETE FROM billing_events WHERE id = ?", id);
+  }
+  billedSites(userId: number) {
+    return all<{ id: number; slug: string; name: string }>(this.db, "SELECT id, slug, name FROM tenants WHERE billing_user_id = ? ORDER BY name", userId);
+  }
+  /** AI usage this calendar month across every site a user pays for. */
+  billedUsageThisMonth(userId: number) {
+    const sites = "SELECT id FROM tenants WHERE billing_user_id = ?";
+    const jobs = (kind: string) =>
+      one<{ n: number }>(
+        this.db,
+        `SELECT COUNT(*) AS n FROM ai_jobs WHERE tenant_id IN (${sites}) AND kind = ? AND status != 'failed' AND created_at >= datetime('now', 'start of month')`,
+        userId,
+        kind,
+      )?.n ?? 0;
+    const images =
+      one<{ n: number }>(
+        this.db,
+        `SELECT COUNT(*) AS n FROM media WHERE tenant_id IN (${sites}) AND source = 'ai' AND created_at >= datetime('now', 'start of month')`,
+        userId,
+      )?.n ?? 0;
+    return { articles: jobs("article"), images, seo: jobs("seo") };
+  }
+  /** AI articles (not failed) across a user's billed sites since a time ('YYYY-MM-DD HH:MM:SS'). */
+  billedArticlesSince(userId: number, since: string) {
+    return (
+      one<{ n: number }>(
+        this.db,
+        "SELECT COUNT(*) AS n FROM ai_jobs WHERE tenant_id IN (SELECT id FROM tenants WHERE billing_user_id = ?) AND kind = 'article' AND status != 'failed' AND created_at >= ?",
+        userId,
+        since,
+      )?.n ?? 0
+    );
+  }
+  memberCount(tenantId: number) {
+    return one<{ n: number }>(this.db, "SELECT COUNT(*) AS n FROM memberships WHERE tenant_id = ?", tenantId)?.n ?? 0;
+  }
+
   tenantsForUser(userId: number) {
     return all<Omit<TenantRow, "ai_api_key" | "publish_token" | "social_creds"> & { role: Role }>(
       this.db,
-      "SELECT t.id, t.slug, t.name, t.tagline, t.domain, t.settings, t.active_theme_id, m.role FROM tenants t JOIN memberships m ON m.tenant_id = t.id WHERE m.user_id = ? ORDER BY t.name",
+      "SELECT t.id, t.slug, t.name, t.tagline, t.domain, t.settings, t.active_theme_id, t.billing_user_id, m.role FROM tenants t JOIN memberships m ON m.tenant_id = t.id WHERE m.user_id = ? ORDER BY t.name",
       userId,
     );
   }
