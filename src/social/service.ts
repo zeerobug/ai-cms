@@ -4,7 +4,35 @@ import { config } from "../config.js";
 import { SOCIAL_NETWORKS, type SocialNetwork } from "../tenancy.js";
 import { decryptSecret, encryptSecret } from "../util/secrets.js";
 import { MEDIA_FILE_RE } from "../content/media.js";
-import { composePost, composeXPost, networkGap, type PostImage, type SocialCreds, type SocialIds, type SocialPoster } from "./networks.js";
+import crypto from "node:crypto";
+import {
+  composePost,
+  composeXPost,
+  exchangeXCode,
+  networkGap,
+  pkcePair,
+  refreshXToken,
+  xAuthMode,
+  xAuthorizeUrl,
+  xUsername,
+  type PostImage,
+  type SocialCreds,
+  type SocialIds,
+  type SocialPoster,
+  type XCreds,
+} from "./networks.js";
+
+/** A "Connect X" sign-in waiting for X to send the person back (in memory: a restart just means clicking Connect again). */
+interface PendingXConnect {
+  tenantId: number;
+  userId: number;
+  verifier: string;
+  redirectUri: string;
+  expires: number;
+}
+const CONNECT_TTL_MS = 15 * 60_000;
+/** Renew the X access token when it has less than this left. */
+const REFRESH_MARGIN_MS = 5 * 60_000;
 
 export class SocialError extends Error {
   constructor(message: string, public status = 409) {
@@ -38,14 +66,19 @@ export class SocialService {
       debounceMs?: number;
       settle?: (tenantId: number) => Promise<void>;
       compose?: (t: Tenant, articleId: number, maxChars: number) => Promise<{ hook: string; question: string } | null>;
+      /** fetch for X's OAuth endpoints (token exchange/refresh, account name); tests pass a fake. */
+      fetch?: typeof fetch;
     } = {},
   ) {
     this.debounceMs = opts.debounceMs ?? 15_000;
+    this.fetch = opts.fetch ?? ((...a) => fetch(...a));
     this.settle = opts.settle ?? (async () => {});
     this.compose = opts.compose ?? (async () => null);
   }
   private compose: (t: Tenant, articleId: number, maxChars: number) => Promise<{ hook: string; question: string } | null>;
   private settle: (tenantId: number) => Promise<void>;
+  private fetch: typeof fetch;
+  private pendingX = new Map<string, PendingXConnect>();
 
   // ---- credentials -----------------------------------------------------------
 
@@ -60,13 +93,99 @@ export class SocialService {
   /** Merges `patch` into the stored credentials (a network's empty fields keep their value) and drops the `clear`ed networks. */
   saveCredentials(tenantId: number, patch: Partial<Record<SocialNetwork, Record<string, string>>>, clear: SocialNetwork[] = []) {
     const { creds, unreadable } = this.credentials(tenantId);
-    const next: Record<string, Record<string, string>> = unreadable ? {} : { ...(creds as Record<string, Record<string, string>>) };
+    const next: Record<string, Record<string, unknown>> = unreadable ? {} : { ...(creds as Record<string, Record<string, unknown>>) };
     for (const n of clear) delete next[n];
     for (const n of SOCIAL_NETWORKS) {
       const fields = Object.fromEntries(Object.entries(patch[n] ?? {}).filter(([, v]) => v));
-      if (Object.keys(fields).length) next[n] = { ...next[n], ...fields };
+      if (!Object.keys(fields).length) continue;
+      let prev = next[n] ?? {};
+      // X: new OAuth 2.0 app keys replace old 1.0a keys, and tokens from another app can't be renewed by this one.
+      if (n === "x" && (fields.clientId || fields.clientSecret)) {
+        const p = prev as XCreds;
+        const sameApp = !!p.clientId && (!fields.clientId || fields.clientId === p.clientId);
+        if (!sameApp) prev = {};
+      }
+      next[n] = { ...prev, ...fields };
     }
-    this.repo.setTenantSocialCreds(tenantId, Object.keys(next).length ? encryptSecret(JSON.stringify(next)) : null);
+    this.writeCreds(tenantId, next as SocialCreds);
+  }
+
+  private writeCreds(tenantId: number, creds: SocialCreds) {
+    this.repo.setTenantSocialCreds(tenantId, Object.keys(creds).length ? encryptSecret(JSON.stringify(creds)) : null);
+  }
+
+  // ---- X OAuth 2.0 ------------------------------------------------------------
+
+  /** What the admin shows about the X sign-in (never the tokens). */
+  xStatus(tenantId: number) {
+    const x = this.credentials(tenantId).creds.x;
+    const mode = xAuthMode(x);
+    return {
+      mode,
+      hasApp: !!(x?.clientId && x.clientSecret),
+      connected: mode === "oauth1" || (mode === "oauth2" && !!(x?.refreshToken || x?.accessToken)),
+      username: mode === "oauth2" ? (x?.username ?? null) : null,
+    };
+  }
+
+  /** Starts "Connect X": returns the X page to send the person to. `redirectUri` must be registered in the X app. */
+  beginXConnect(t: Tenant, userId: number, redirectUri: string): string {
+    const x = this.credentials(t.id).creds.x;
+    if (!x?.clientId || !x.clientSecret) throw new SocialError("Save the X Client ID and Client Secret first.");
+    const now = Date.now();
+    for (const [k, p] of this.pendingX) if (p.expires < now) this.pendingX.delete(k);
+    const state = crypto.randomBytes(24).toString("base64url");
+    const { verifier, challenge } = pkcePair();
+    this.pendingX.set(state, { tenantId: t.id, userId, verifier, redirectUri, expires: now + CONNECT_TTL_MS });
+    return xAuthorizeUrl(x.clientId, redirectUri, state, challenge);
+  }
+
+  /** The tenant a pending "Connect X" belongs to, or null when `state` is unknown or expired. */
+  xConnectTenant(state: string): number | null {
+    const p = this.pendingX.get(state);
+    return p && p.expires >= Date.now() ? p.tenantId : null;
+  }
+
+  cancelXConnect(state: string) {
+    this.pendingX.delete(state);
+  }
+
+  /**
+   * Finishes "Connect X" when X sends the person back with `code` and `state`. Only the person who
+   * started it can finish it. Returns the tenant id and the connected account's @handle.
+   */
+  async finishXConnect(state: string, code: string, userId: number): Promise<{ tenantId: number; username: string | null }> {
+    const p = this.pendingX.get(state);
+    if (!p || p.userId !== userId) throw new SocialError("This X sign-in link has expired or isn't yours. Click “Connect X account” again.", 400);
+    this.pendingX.delete(state);
+    if (p.expires < Date.now()) throw new SocialError("The X sign-in took too long. Click “Connect X account” again.", 400);
+    const x = this.credentials(p.tenantId).creds.x;
+    if (!x?.clientId || !x.clientSecret) throw new SocialError("The X Client ID and Client Secret were removed. Save them again.");
+    const tokens = await exchangeXCode(this.fetch, x.clientId, x.clientSecret, code, p.verifier, p.redirectUri);
+    const username = await xUsername(this.fetch, tokens.accessToken);
+    const { creds } = this.credentials(p.tenantId);
+    this.writeCreds(p.tenantId, { ...creds, x: { clientId: x.clientId, clientSecret: x.clientSecret, ...tokens, ...(username ? { username } : {}) } });
+    return { tenantId: p.tenantId, username };
+  }
+
+  /** The tenant's credentials, with the X access token renewed (and saved) when it is about to expire. */
+  private async freshCredentials(tenantId: number, network: SocialNetwork): Promise<SocialCreds> {
+    const { creds } = this.credentials(tenantId);
+    const x = creds.x;
+    if (network !== "x" || xAuthMode(x) !== "oauth2" || !x) return creds;
+    if (x.accessToken && (x.expiresAt ?? 0) > Date.now() + REFRESH_MARGIN_MS) return creds;
+    if (!x.refreshToken) throw new Error("X's sign-in has expired. Connect the X account again in Social settings.");
+    let tokens;
+    try {
+      tokens = await refreshXToken(this.fetch, x.clientId!, x.clientSecret!, x.refreshToken);
+    } catch (e) {
+      throw new Error(`Couldn't renew the X sign-in; connect the X account again in Social settings. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400));
+    }
+    // Re-read before writing: other settings may have changed meanwhile. The old refresh token is now spent.
+    const latest = this.credentials(tenantId).creds;
+    const next = { ...latest, x: { ...latest.x, ...tokens } };
+    this.writeCreds(tenantId, next);
+    return next;
   }
 
   // ---- readiness ---------------------------------------------------------------
@@ -198,9 +317,9 @@ export class SocialService {
   private async send(t: Tenant, article: ArticleRow, network: SocialNetwork, url: string, id: number, override?: string) {
     let text = "";
     try {
-      const { creds } = this.credentials(t.id);
-      const gap = networkGap(network, creds, SocialService.ids(t));
+      const gap = networkGap(network, this.credentials(t.id).creds, SocialService.ids(t));
       if (gap) throw new Error(gap);
+      const creds = await this.freshCredentials(t.id, network);
       const tags = safeJson<string[]>(article.tags, []);
       let image: PostImage | undefined;
       if (network === "x" && !override) {
