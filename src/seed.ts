@@ -23,12 +23,12 @@ if (!repo.tenantBySlug("demo")) {
   const t = repo.createTenant({ slug: "demo", name: "Demo Journal", tagline: "Ideas worth reading", ownerId: admin });
   repo.setMembership(editor, t.id, "editor");
   repo.setMembership(author, t.id, "author");
-  // This tenant trusts the AI: editors+ can auto-publish articles and apply themes.
+  // This tenant trusts the AI: editors+ can auto-publish articles. AI themes always wait for a person.
   repo.updateTenant(t.id, {
     name: t.name,
     tagline: t.tagline,
     domain: null,
-    settings: TenantSettingsSchema.parse({ ai: { articles: { autoPublish: true }, themes: { autoApply: true } } }),
+    settings: TenantSettingsSchema.parse({ ai: { articles: { autoPublish: true } } }),
   });
   repo.createArticle(t.id, {
     title: "Welcome to your AI-powered CMS",

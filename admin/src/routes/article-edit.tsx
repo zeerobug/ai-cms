@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent, type RefObject } from "react";
 import { useLoaderData, useNavigate, useRevalidator, type LoaderFunctionArgs } from "react-router";
 import type { ArticleDetail } from "../../../src/web/admin-types";
 import { api, load, tapi } from "../api";
+import { MarkdownField } from "../markdown";
 import { ImagePicker, type PickedImage } from "../media";
 import { AiBadge, field, MockWarning, StatusBadge, useAction, useFlash, useTenant } from "../ui";
 
@@ -114,8 +115,15 @@ export function Component() {
               </p>
             )}
           </div>
-          <label>Body <span className="muted">(Markdown: ## headings, lists, &gt; quotes, &gt; [!TIP] callouts, ```code```, ![alt](https://image))</span></label>
-          <textarea ref={bodyRef} className="big" name="markdown" defaultValue={a.markdown} />
+          <MarkdownField
+            live
+            label={<>Body <span className="muted">(Markdown: ## headings, lists, &gt; quotes, &gt; [!TIP] callouts, ```code```, ![alt](https://image))</span></>}
+            name="markdown"
+            defaultValue={a.markdown}
+            maxLength={0}
+            inputRef={bodyRef}
+            className="big"
+          />
           <InsertImage target={bodyRef} />
           <p className="actions">
             <button disabled={busy}>Save</button>
@@ -174,6 +182,7 @@ function InsertImage({ target }: { target: RefObject<HTMLTextAreaElement | null>
     ta.value = ta.value.slice(0, start) + md + ta.value.slice(end);
     ta.focus();
     ta.selectionStart = ta.selectionEnd = start + md.length;
+    ta.dispatchEvent(new Event("input", { bubbles: true })); // update the live preview and count
     setOpen(false);
   };
   return open ? (

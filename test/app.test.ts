@@ -36,7 +36,7 @@ repo.updateTenant(open.id, {
   name: open.name,
   tagline: "",
   domain: "open.example.com",
-  settings: TenantSettingsSchema.parse({ ai: { articles: { autoPublish: true }, themes: { autoApply: true } } }),
+  settings: TenantSettingsSchema.parse({ ai: { articles: { autoPublish: true } } }),
 });
 
 before(async () => {
@@ -139,14 +139,21 @@ test("AI can design an article-specific look", async () => {
   assert.ok(page.includes("--bg:#0b0f19"), "article renders with its own AI theme");
 });
 
-test("AI theme is applied only when policy allows", async () => {
+test("AI themes are never applied on their own: a person previews and applies them", async () => {
   const s = await login("owner@x.com", "pw-owner-1");
-  assert.equal(jobResult(open.id, await runJob("/t/open/ai/theme", s, { prompt: "retro 70s magazine", apply: true })).applied, true);
-  assert.ok((await (await fetch(`${base}/s/open`)).text()).includes("home-magazine"));
+  // Even an owner of the trusting site, asking for it with the old `apply` flag, only gets a saved theme.
+  const before = repo.tenantById(open.id)!.active_theme_id;
+  const r = jobResult(open.id, await runJob("/t/open/ai/theme", s, { prompt: "retro 70s magazine", apply: true }));
+  assert.equal(r.applied, false);
+  assert.equal(repo.tenantById(open.id)!.active_theme_id, before);
 
-  const before = repo.tenantById(strict.id)!.active_theme_id;
-  assert.equal(jobResult(strict.id, await runJob("/t/strict/ai/theme", s, { prompt: "dark neon tech", apply: true })).applied, false);
-  assert.equal(repo.tenantById(strict.id)!.active_theme_id, before);
+  // The preview shows it, and applying it is a separate, explicit step.
+  const preview = await fetch(`${base}/admin/open/design/${r.themeId}/preview`, { headers: { cookie: s.cookie } });
+  assert.equal(preview.status, 200);
+  assert.ok((await preview.text()).includes("home-magazine"));
+  assert.equal((await post(`/t/open/themes/${r.themeId}/activate`, s)).status, 200);
+  assert.equal(repo.tenantById(open.id)!.active_theme_id, r.themeId);
+  assert.ok((await (await fetch(`${base}/s/open`)).text()).includes("home-magazine"));
 });
 
 test("themes can be built from a palette, manually or by the AI", async () => {

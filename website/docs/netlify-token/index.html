@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="/consent.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Get a Netlify access token for static publishing · AI CMS</title>
+<meta name="description" content="Step by step: create a free Netlify account, create an empty site and a personal access token, and connect them to AI CMS so your blog is published as a static site.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e9f1f3);--soft:light-dark(#4b5d67,#a9bcc4);
+--sea:light-dark(#bfe3ee,#123441);--sea2:light-dark(#a6d6e5,#174353);--card:light-dark(#ffffff,#13262f);
+--line:light-dark(#dfe3d8,#24404c);--brown:light-dark(#a8551b,#e08a4f);--mag:#d6127e;--magh:#b60e6a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Overpass,system-ui,sans-serif;overflow-x:clip}
+img{max-width:100%;height:auto;display:block}
+a{color:inherit}
+h1,h2,h3{font-weight:800;line-height:1.08;margin:0 0 .5em;letter-spacing:-.01em}
+h1{font-size:clamp(36px,5.2vw,58px)}
+h2{font-size:clamp(30px,3.6vw,44px)}
+h3{font-size:20px;line-height:1.25}
+p{margin:0 0 1em}
+.band{padding:clamp(48px,7vw,104px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{font-size:clamp(18px,1.6vw,21px);color:var(--soft);max-width:60ch}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:.36em 24px 0;line-height:1;border-radius:10px;font-weight:600;text-decoration:none;border:2px solid transparent;cursor:pointer;font:inherit;font-weight:600}
+.btn.p{background:var(--mag);color:#fff}.btn.p:hover{background:var(--magh)}
+.btn.s{border-color:var(--ink);color:var(--ink);background:transparent}.btn.s:hover{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--mag);outline-offset:3px}
+
+header{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header nav{display:flex;align-items:center;gap:28px;padding:12px max(5vw,16px);max-width:1340px;margin:0 auto}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:21px;text-decoration:none}
+.logo svg{width:30px;height:30px}
+.logo span{line-height:1;padding-top:.15em}
+.links{display:flex;gap:24px;margin-left:auto}
+.links a{text-decoration:none;color:var(--soft);font-weight:500}.links a:hover{color:var(--ink)}
+header .btn{min-height:44px;padding:.36em 18px 0}
+.doc{max-width:760px;margin:0 auto;padding:clamp(40px,6vw,80px) max(5vw,16px)}
+.doc h1{font-size:clamp(32px,4.4vw,46px)}
+.doc h2{font-size:clamp(24px,2.6vw,30px);margin-top:1.6em}
+.doc ol{padding-left:24px}.doc li{margin-bottom:10px}
+.doc a{color:var(--mag)}
+.doc code,.doc kbd{font:15px/1.4 ui-monospace,monospace;background:var(--sea);border-radius:6px;padding:1px 6px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 22px;margin:20px 0}
+.box.warn{border-left:5px solid var(--mag)}
+.muted{color:var(--soft)}
+footer{padding:36px max(5vw,16px);font-size:14px;color:var(--soft)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-between;align-items:center}
+footer nav{display:flex;flex-wrap:wrap;gap:20px}footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+  <nav aria-label="Main">
+    <a class="logo" href="/" aria-label="AI CMS home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#13242e"/><path d="M8 22h16M8 17h10M8 12h16" stroke="#bfe3ee" stroke-width="2.6" stroke-linecap="round"/><circle cx="23" cy="17" r="3.2" fill="#d6127e"/></svg>
+      <span>AI CMS</span>
+    </a>
+    <div class="links"><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
+    <a class="btn p" href="https://aicms.iteas.dev/admin/signup">Start free trial</a>
+  </nav>
+</header>
+
+<main class="doc">
+  <p class="muted"><a href="/">AI CMS</a> · Guides</p>
+  <h1>Publish your blog to your own Netlify account</h1>
+  <p class="lead">On Growth and Business, AI CMS can publish your whole site as static files to Netlify, a fast hosting service with a free plan. The site lives in <b>your</b> Netlify account, so it's yours even if you leave AI CMS. To connect it, AI CMS needs two things from you: the name of a Netlify site and a Netlify access token. This takes about ten minutes.</p>
+
+  <div class="box"><b>You will need:</b> an email address (or a GitHub, GitLab or Bitbucket account), and the owner role on your AI CMS site. Netlify's free plan is enough for most blogs, and no card is needed to sign up.</div>
+
+  <h2>1. Create a free Netlify account</h2>
+  <ol>
+    <li>Go to <a href="https://app.netlify.com/signup" target="_blank" rel="noopener">app.netlify.com/signup</a>.</li>
+    <li>Sign up with your email address, or with GitHub, GitLab or Bitbucket. With email, Netlify sends a confirmation link: open it to activate the account.</li>
+    <li>Answer Netlify's short welcome questions. When it asks which plan you want, pick the free one. You can skip any step that asks you to connect a Git repository: AI CMS doesn't need one.</li>
+  </ol>
+
+  <h2>2. Create an empty site to publish to</h2>
+  <ol>
+    <li>On your computer, make a new folder with one file in it, for example <code>index.html</code> containing the words “Coming soon”. AI CMS replaces it at the first deploy.</li>
+    <li>In Netlify, open <b>Projects</b> (called <b>Sites</b> on older accounts), choose <b>Add new project → Deploy manually</b>, and drag the folder into the drop area. You can also drop it on <a href="https://app.netlify.com/drop" target="_blank" rel="noopener">app.netlify.com/drop</a>.</li>
+    <li>Netlify gives the site a random address such as <code>sunny-otter-12ab34.netlify.app</code>. You can rename it, for example to <code>my-bakery-blog</code>, from the project's settings (<b>Change project name</b>).</li>
+    <li>Note the site's address without <code>https://</code>, for example <code>my-bakery-blog.netlify.app</code>. AI CMS also accepts the site's API ID, a long code shown in the project's settings.</li>
+  </ol>
+
+  <h2>3. Create a personal access token</h2>
+  <ol>
+    <li>Open <a href="https://app.netlify.com/user/applications#personal-access-tokens" target="_blank" rel="noopener">User settings → Applications → Personal access tokens</a>. You can also get there from your avatar, top right: <b>User settings</b>, then <b>Applications</b>.</li>
+    <li>Click <b>New access token</b>.</li>
+    <li>Give it a name you'll recognise, such as <code>AI CMS</code>.</li>
+    <li>Choose an expiration date. The longest period, or no expiration, avoids having to repeat this step. If you pick a date, put a reminder in your calendar: when the token expires, deploys stop until you add a new one.</li>
+    <li>If Netlify asks about SAML single sign-on for a team, you can leave it off.</li>
+    <li>Click <b>Generate token</b> and copy it straight away. Netlify shows it only once.</li>
+  </ol>
+  <div class="box warn"><b>Keep the token private.</b> It works like a password for your Netlify account. Don't email it or paste it anywhere except the AI CMS field below. AI CMS stores it encrypted and never shows it again. If it ever leaks, delete it on the same Netlify page and create a new one.</div>
+
+  <h2>4. Connect it in AI CMS</h2>
+  <ol>
+    <li><a href="https://aicms.iteas.dev/admin/login">Log in to AI CMS</a> and open your site's <b>Publish</b> tab.</li>
+    <li>Paste the site address (for example <code>my-bakery-blog.netlify.app</code>) into <b>Site ID</b>, and the token into <b>Personal access token</b>.</li>
+    <li>Leave <b>Deploy automatically</b> on, so the static site updates about ten seconds after every change, then click <b>Save publishing settings</b>.</li>
+    <li>Click <b>Deploy now</b> for the first deploy. When it shows as done, open your <code>.netlify.app</code> address: your blog is there.</li>
+  </ol>
+
+  <h2>Using your own domain</h2>
+  <p>To serve the static site on your own domain, such as <code>blog.example.com</code>, add the domain in Netlify under the project's <b>Domain management</b> and follow its DNS instructions. Netlify sets up HTTPS for free. AI CMS then uses that domain in your canonical links and sitemap.</p>
+
+  <h2>If a deploy fails</h2>
+  <ul>
+    <li>The Publish tab shows each deploy and its error. A token error means the token was mistyped, deleted or has expired: create a new one (step 3) and paste it again.</li>
+    <li>If Netlify can't find the site, check the address: it's <code>your-name.netlify.app</code>, without <code>https://</code>, and the token must belong to the Netlify account that owns the site.</li>
+  </ul>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 AI CMS</span>
+    <nav aria-label="Footer"><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a><a href="https://aicms.iteas.dev/admin/login">Log in</a><a href="#" data-cookie-settings>Cookie settings</a></nav>
+  </div>
+</footer>
+</body>
+</html>
