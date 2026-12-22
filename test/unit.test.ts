@@ -6,7 +6,7 @@ import { AnthropicProvider } from "../src/ai/anthropic.js";
 import { OpenAIProvider } from "../src/ai/openai.js";
 import { AiRefusalError } from "../src/ai/provider.js";
 import { blocksToMarkdown, markdownToBlocks, renderBlocks, renderInline } from "../src/content/blocks.js";
-import { aiArticlePublishDecision, aiThemeApplyDecision, TenantSettingsSchema } from "../src/tenancy.js";
+import { aiArticlePublishDecision, TenantSettingsSchema } from "../src/tenancy.js";
 import { renderArticle, renderHome, renderRobots, renderSitemap, type ArticleView } from "../src/themes/render.js";
 import { cleanMeta, seoGaps, seoPatch, type SeoFields } from "../src/content/seo.js";
 import { DatabaseSync } from "node:sqlite";
@@ -20,6 +20,7 @@ import { config } from "../src/config.js";
 import { decryptSecret, encryptSecret, maskSecret } from "../src/util/secrets.js";
 import { raw } from "../src/util/html.js";
 import { DEFAULT_THEME, normalizeTheme, PRESETS, ThemeSpecSchema } from "../src/themes/spec.js";
+import { netlifySiteRef } from "../src/publish/netlify.js";
 
 test("markdown round-trips through blocks", () => {
   const md = `Intro with **bold** and a [link](https://example.com).
@@ -91,15 +92,13 @@ test("rendered pages carry theme tokens and layout classes", () => {
   assert.ok(page.includes("Site &lt;x&gt;"));
 });
 
-test("AI publish/apply policy", () => {
+test("AI publish policy", () => {
   const strict = TenantSettingsSchema.parse({});
-  const open = TenantSettingsSchema.parse({ ai: { articles: { autoPublish: true }, themes: { autoApply: true } } });
+  const open = TenantSettingsSchema.parse({ ai: { articles: { autoPublish: true } } });
   assert.equal(aiArticlePublishDecision(strict, "owner", true).publish, false);
   assert.equal(aiArticlePublishDecision(open, "editor", true).publish, true);
   assert.equal(aiArticlePublishDecision(open, "author", true).publish, false); // below minRoleToAutoPublish
   assert.equal(aiArticlePublishDecision(open, "owner", false).publish, false); // not requested
-  assert.equal(aiThemeApplyDecision(strict, "owner", true).apply, false);
-  assert.equal(aiThemeApplyDecision(open, "editor", true).apply, true);
 });
 
 function fakeClient(response: Record<string, unknown>) {
@@ -470,4 +469,10 @@ test("Google tag: only valid IDs are accepted and rendered, never in previews", 
   assert.ok(!renderHome({ ...site, gtagId: "" }, DEFAULT_THEME, []).includes("gtag"));
   assert.ok(!renderHome({ ...site, gtagId: "x');evil()//" }, DEFAULT_THEME, []).includes("evil"));
   assert.ok(!renderHome(site, DEFAULT_THEME, [], { preview: raw("<b>p</b>") }).includes("gtag"));
+});
+
+test("netlifySiteRef turns a bare site name into its netlify.app domain", () => {
+  assert.equal(netlifySiteRef("my-blog"), "my-blog.netlify.app");
+  assert.equal(netlifySiteRef("my-blog.netlify.app"), "my-blog.netlify.app");
+  assert.equal(netlifySiteRef("8e0c0805-2815-4903-9bb1-fe5e9e1895af"), "8e0c0805-2815-4903-9bb1-fe5e9e1895af");
 });
